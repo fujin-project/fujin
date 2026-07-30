@@ -1,0 +1,32 @@
+* text=auto
+
+# Shell scripts must use LF
+*.sh text eol=lf
+
+# PowerShell scripts must use CRLF
+*.ps1 text eol=crlf
+
+# C++ source files use LF
+*.cpp text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.hpp text eol=lf
+*.cxx text eol=lf
+*.hxx text eol=lf
+
+# Configuration files use LF
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.cmake text eol=lf
+*.txt text eol=lf
+
+# Binary files
+*.exe binary
+*.dll binary
+*.lib binary
+*.obj binary
+*.png binary
+*.jpg binary
+*.ico binary

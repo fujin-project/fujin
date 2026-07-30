@@ -23,6 +23,29 @@ Na mitologia japonesa, **Fujin** é o deus dos ventos — simbolizando a velocid
 
 ---
 
+## Checklist rápida para executar
+
+Se você acabou de clonar o repositório, siga este caminho na ordem abaixo:
+
+- [ ] Abrir o projeto no VS Code ou em um PowerShell comum.
+- [ ] Garantir que CMake, Ninja, MSVC Build Tools e Windows SDK estejam instalados.
+- [ ] Carregar o ambiente do MSVC com `. .\\scripts\\enter_vcvars.ps1`.
+- [ ] Configurar o projeto com `cmake --preset windows-msvc-ninja-release`.
+- [ ] Compilar com `cmake --build --preset windows-msvc-ninja-release`.
+- [ ] Executar o binário de verificação com `.\\build\\msvc-release\\fujin_env_check.exe`.
+- [ ] Rodar os testes com `ctest --test-dir build\\msvc-release --output-on-failure`.
+
+Se preferir o fallback Visual Studio 2022, use:
+
+- [ ] `cmake --preset windows-vs2022-x64`
+- [ ] `cmake --build --preset windows-vs2022-x64 --config Release`
+- [ ] `.\\build\\vs2022\\Release\\fujin_env_check.exe`
+
+Para validação no Linux/WSL2:
+
+- [ ] `./scripts/build_wsl.sh wsl-gcc-release`
+- [ ] `./build/wsl-gcc-release/fujin_env_check`
+
 ## Missão e Filosofia
 
 1. **Acessibilidade Real de Hardware:** O Fujin é projetado e validado especificamente para rodar bem em hardware de consumo (CPUs populares, GPUs de entrada/intermediárias).
@@ -63,3 +86,4 @@ Entrada (ONNX / Código / Modelo)
   ├── CPU Backend (AVX2 / SIMD / OpenMP)
   ├── CUDA Backend (FP16 / Tensor Cores)
   └── Interop ONNX Runtime / TVM (Futuro)
+```
