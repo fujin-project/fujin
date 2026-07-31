@@ -41,12 +41,14 @@ git clone https://github.com/fujin-org/fujin.git
 cd fujin
 ```
 
-### 3.2. Instalar pré-requisitos e compilar
+### 3.2. Instalar e compilar — um único comando
 
 ```powershell
-.\scripts\ensure-prereqs.ps1 -AutoInstall   # 1x: instala ferramentas faltantes
-.\scripts\build_windows.ps1 -Setup          # compila (primeira vez: também garante pré-requisitos)
+.\setup.ps1
 ```
+
+Isso executa, em ordem: instalação de pré-requisitos (com sua confirmação),
+build Release, testes e instalação do `fujin-cli` no PATH.
 
 O build produz:
 
@@ -121,8 +123,8 @@ conhecida do backend CPU (MatMul 2D apenas), não um crash do programa.
 
 | Problema | Solução |
 |---|---|
-| `cl` / MSVC não encontrado | Rode pelo PowerShell e execute `.\scripts\build_windows.ps1 -Setup` (carrega o ambiente MSVC automaticamente). |
-| `VCPKG_ROOT` não definido | O script `ensure-prereqs.ps1` instala e define o vcpkg. Para instalação manual, veja `docs/build.md`. |
+| `cl` / MSVC não encontrado | Rode `.\setup.ps1` (instala e carrega o ambiente MSVC automaticamente). |
+| `VCPKG_ROOT` não definido | O `setup.ps1` instala e define o vcpkg. Para instalação manual, veja `docs/build.md`. |
 | Build demora muito | O build padrão é rápido (segundos). Demora longa só acontece com `-WithOnnxTests` (compila o ONNX Runtime, 30-60 min na 1ª vez). |
 | `fujin-cli` não roda após instalar | Feche e reabra o terminal (PATH foi alterado). |
 

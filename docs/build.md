@@ -43,16 +43,32 @@ O script `ensure-prereqs.ps1` detecta ferramentas faltantes e oferece instalá-l
 
 ### Build rápido com um comando
 
+**Windows:**
+
 ```powershell
-.\scripts\build_windows.ps1 -Setup
-.\build\msvc-release\fujin_env_check.exe
+.\setup.ps1
 ```
 
-O `-Setup` instala pré-requisitos automaticamente (com sua confirmação).  
-Após o primeiro build, use sem `-Setup`:
+**Linux:**
+
+```bash
+./setup.sh
+```
+
+O `setup` faz tudo em ordem: instala pré-requisitos (com sua confirmação),
+compila, roda testes e instala o `fujin-cli` no PATH (`~/.local/bin` no Linux).
+
+Para apenas compilar (sem testes/instalação), veja as opções:
 
 ```powershell
-.\scripts\build_windows.ps1
+# Windows
+.\setup.ps1 -SkipTests -SkipInstall
+.\setup.ps1 -Debug          # build Debug
+.\setup.ps1 -WithOnnxTests  # habilita testes de comparação ONNX Runtime
+
+# Linux
+./setup.sh --skip-tests --skip-install
+./setup.sh --clang
 ```
 
 ### Build passo a passo (sem script)
@@ -90,8 +106,10 @@ cmake --build --preset windows-vs2022-x64 --config Release
 |---|---|
 | `windows-msvc-ninja-release` | Release com MSVC + Ninja (primário) |
 | `windows-msvc-ninja-debug` | Debug com MSVC + Ninja |
-| `windows-vs2022-x64` | Fallback com Visual Studio generator |
+| `windows-vs2022-x64` | Fallback com Visual Studio generator (usado pelo VS Code) |
 | `windows-msvc-ninja-release-with-onnx-tests` | Igual ao release, mas habilita o teste de comparação com ONNX Runtime (lento no 1º build) |
+| `linux-gcc-release` / `linux-clang-release` | Linux nativo (usado pelo `setup.sh`) |
+| `wsl-gcc-release` / `wsl-clang-release` | WSL2 (validação) |
 
 ---
 
@@ -132,30 +150,31 @@ cmake --build --preset windows-msvc-ninja-release
 
 ---
 
-## WSL2 / Ubuntu (secundário)
+## Linux / WSL2
 
-Apenas para validação de compatibilidade com o baseline Linux.
-
-### Build no WSL2
+O `setup.sh` cobre Linux nativo (Ubuntu/Debian, Fedora, Arch) e também funciona
+no WSL2. Para builds específicos do WSL2:
 
 ```bash
 ./scripts/build_wsl.sh wsl-gcc-release
 ./build/wsl-gcc-release/fujin_env_check
 ```
 
-### Presets WSL
+### Presets Linux/WSL
 
 | Preset | Descrição |
 |---|---|
-| `wsl-gcc-release` | GCC + Ninja |
-| `wsl-clang-release` | Clang + Ninja |
+| `linux-gcc-release` | Linux nativo com GCC (primário, usado pelo setup.sh) |
+| `linux-clang-release` | Linux nativo com Clang |
+| `wsl-gcc-release` | WSL2 com GCC |
+| `wsl-clang-release` | WSL2 com Clang |
 
 ---
 
 ## Testes
 
 ```powershell
-.\scripts\build_windows.ps1
+.\setup.ps1 -SkipInstall   # ou apenas .\setup.ps1 (já roda os testes)
 ctest --test-dir build\msvc-release --output-on-failure
 ```
 
@@ -184,8 +203,16 @@ Abra a pasta raiz do projeto no VS Code. As extensões recomendadas são:
 - **CMake Tools** (ms-vscode.cmake-tools)
 - **C/C++** (ms-vscode.cpptools)
 
+> **Importante:** o VS Code é configurado com o preset **`windows-vs2022-x64`**
+> (`.vscode/settings.json`), pois o generator Visual Studio gerencia o ambiente
+> MSVC internamente. Os presets Ninja (`windows-msvc-ninja-*`) exigem o
+> `vcvarsall.bat` carregado no terminal — use-os via
+> `.\scripts\build_windows.ps1` ou carregando `.\scripts\enter_vcvars.ps1`
+> antes. Sem vcvars, o CMake falha com `LNK1104: não é possível abrir
+> 'kernel32.lib'`.
+
 Para compilar dentro do VS Code, use o comando `CMake: Configure` com o preset
-`windows-msvc-ninja-release` e depois `CMake: Build`.
+`windows-vs2022-x64` e depois `CMake: Build`.
 
 ---
 

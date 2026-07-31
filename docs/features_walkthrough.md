@@ -498,7 +498,7 @@ for (const auto& name : reg.available()) {
 O Fujin pode carregar modelos ONNX para a sua IR. No momento o importador converte os operadores mais comuns de visão computacional.
 
 ```cpp
-#include "core/backends/onnxruntime_interop/onnx_importer.h"
+#include "core/interop/onnx/onnx_importer.h"
 
 ONNXImporter importer;
 Graph g = importer.load("tests/models/mnist-8.onnx");

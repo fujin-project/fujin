@@ -7,7 +7,7 @@ set(FUJIN_CORE_SOURCES
     core/ops/reference/max_pool.cpp
     core/ops/reference/reference_ops.cpp
     core/backend/cpu_backend.cpp
-    core/backends/onnxruntime_interop/onnx_importer.cpp
+    core/interop/onnx/onnx_importer.cpp
     core/executor/executor.cpp
     core/architectures/architecture_registry.cpp
     core/architectures/unet2d.cpp
@@ -23,7 +23,7 @@ set(FUJIN_CORE_HEADERS
     core/ops/reference/reference_ops.h
     core/backend/backend.h
     core/backend/cpu_backend.h
-    core/backends/onnxruntime_interop/onnx_importer.h
+    core/interop/onnx/onnx_importer.h
     core/executor/executor.h
     core/architectures/architecture_registry.h
     core/architectures/unet2d.h
@@ -50,6 +50,12 @@ if(FUJIN_ENABLE_WARNINGS)
 endif()
 
 target_compile_features(fujin_core PUBLIC cxx_std_20)
+
+# CUDA headers are exposed whenever the toolkit is installed so the IDE can
+# index cuda_backend.* / cuda_kernels.cu even when FUJIN_ENABLE_CUDA=OFF.
+if(CUDAToolkit_FOUND)
+    target_include_directories(fujin_core PUBLIC ${CUDAToolkit_INCLUDE_DIRS})
+endif()
 
 # CUDA libraries
 if(FUJIN_HAS_CUDA)

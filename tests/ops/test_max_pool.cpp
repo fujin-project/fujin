@@ -8,7 +8,6 @@ using namespace fujin;
 TEST(MaxPoolTest, Simple2D) {
     Tensor input({1, 1, 4, 4}, DataType::FP32, MemoryLayout::NCHW);
     auto* inp = input.data<float>();
-    // fill 4x4 grid
     float vals[16] = {
         1, 2, 3, 4,
         5, 6, 7, 8,

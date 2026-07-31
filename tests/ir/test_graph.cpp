@@ -32,10 +32,8 @@ TEST(GraphTest, CycleDetection) {
     auto* n1 = g.add_node(OpType::Add);
     auto* n2 = g.add_node(OpType::Mul);
 
-    // n1 -> t1 -> n2
     n1->add_output(t1);
     n2->add_input(t1);
-    // n2 -> t2 -> n1 (creates cycle)
     n2->add_output(t2);
     n1->add_input(t2);
 

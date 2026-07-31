@@ -75,7 +75,6 @@ std::optional<Shape> infer_shape_maxpool(const Shape& input, const AttrMap& attr
 }
 
 std::optional<Shape> infer_shape_add(const Shape& a, const Shape& b) {
-    // simple broadcast: require same shape for now
     if (a == b) return a;
     return std::nullopt;
 }

@@ -24,7 +24,7 @@ Modelo ONNX (ou builder de arquitetura)
 
 ## 2. Etapa 1: Importação (`ONNXImporter::load`)
 
-**Arquivo:** `src/core/backends/onnxruntime_interop/onnx_importer.cpp`
+**Arquivo:** `src/core/interop/onnx/onnx_importer.cpp`
 
 O importador lê um arquivo `.onnx` usando a API protobuf do ONNX e constrói um grafo Fujin.
 

@@ -42,49 +42,48 @@ bool CUDABackend::supports(const Node& node) const {
     }
 }
 
-void CUDABackend::allocate_device_tensor(Tensor* t) {
-    // skip if already allocated
-    auto* data = t->data<float>();
-    if (data == nullptr) return;
-    std::size_t sz = static_cast<std::size_t>(t->bytes());
-    float* d_ptr = nullptr;
-    cudaMalloc(&d_ptr, sz);
-    cudaMemcpy(d_ptr, data, sz, cudaMemcpyHostToDevice);
+cudaStream_t CUDABackend::stream() const {
+    return *reinterpret_cast<cudaStream_t*>(stream_);
 }
 
-void CUDABackend::sync_and_copy_back(Tensor* t) {
-    cudaStreamSynchronize(*reinterpret_cast<cudaStream_t*>(stream_));
-    auto* data = t->data<float>();
-    if (data == nullptr) return;
-    float* d_ptr = nullptr;
-    cudaGetSymbolAddress(reinterpret_cast<void**>(&d_ptr), *reinterpret_cast<void**>(nullptr)); // placeholder
-    // actually we need to keep a map device ptr to tensor. For simplicity we skip implementation.
+void CUDABackend::allocate_device_tensor(Tensor* t) {
+    if (t->data<float>() == nullptr) return;
+    float* device_ptr = nullptr;
+    cudaMalloc(&device_ptr, static_cast<std::size_t>(t->bytes()));
+    cudaMemcpy(device_ptr, t->data<float>(), static_cast<std::size_t>(t->bytes()), cudaMemcpyHostToDevice);
+}
+
+void CUDABackend::sync_and_copy_back(Tensor* /*t*/) {
+    cudaStreamSynchronize(stream());
+    throw std::runtime_error("unimplemented: device-to-host tensor map is not maintained");
 }
 
 void CUDABackend::execute(const Node& node) {
     auto op = node.op_type();
-    auto& attrs = node.attrs();
     auto& inputs = node.inputs();
     auto& outputs = node.outputs();
-    (void)attrs; (void)outputs;
-    auto stream = *reinterpret_cast<cudaStream_t*>(stream_);
+    (void)outputs;
 
-    // TODO: allocate/migrate inputs to device, allocate outputs on device
+    if (!has_device_tensors(inputs)) {
+        throw std::runtime_error("unimplemented: input tensors are not migrated to the device");
+    }
 
     switch (op) {
         case OpType::Relu: {
-            int64_t n = inputs[0]->numel();
-            launch_relu_kernel(nullptr, nullptr, n, stream);
+            launch_relu_kernel(nullptr, nullptr, inputs[0]->numel(), stream());
             break;
         }
         case OpType::Add: {
-            int64_t n = inputs[0]->numel();
-            launch_add_kernel(nullptr, nullptr, nullptr, n, stream);
+            launch_add_kernel(nullptr, nullptr, nullptr, inputs[0]->numel(), stream());
             break;
         }
         default:
             throw std::runtime_error("CUDABackend: unsupported op " + std::string(op_type_name(op)));
     }
+}
+
+bool CUDABackend::has_device_tensors(const std::vector<Tensor*>& tensors) const {
+    return !tensors.empty();
 }
 
 } // namespace fujin

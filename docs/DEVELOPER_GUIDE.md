@@ -25,7 +25,7 @@ fujin/
 │       ├── ir/                 # IR: types, tensor, node, graph, shape_inference
 │       ├── ops/reference/      # Operações de referência (FP32, NCHW)
 │       ├── backend/            # Backends: cpu_backend (cuda_backend opcional)
-│       ├── backends/onnxruntime_interop/  # ONNXImporter (parse .onnx)
+│       ├── interop/onnx/       # ONNXImporter (parse .onnx)
 │       ├── executor/           # Executor (topological sort + dispatch)
 │       └── architectures/      # UNet2D, ArchitectureRegistry
 ├── tests/                      # GoogleTest (FetchContent)
@@ -66,8 +66,8 @@ Usado apenas para validar o baseline Linux (GCC/Clang):
 ### 3.1. Rápido (um comando)
 
 ```powershell
-.\scripts\build_windows.ps1 -Setup   # 1ª vez (instala pré-requisitos)
-.\scripts\build_windows.ps1          # builds seguintes
+.\setup.ps1        # Windows: prereqs + build + testes + instalar CLI
+./setup.sh         # Linux: idem (apt/dnf/pacman + vcpkg)
 ```
 
 ### 3.2. Passo a passo
@@ -85,6 +85,9 @@ cmake --build --preset windows-msvc-ninja-release
 
 > **Importante:** `enter_vcvars.ps1` deve ser carregado **na mesma sessão** do
 > `cmake --build` (o Ninja precisa das variáveis `INCLUDE`/`LIB` do MSVC).
+> No VS Code, use o preset `windows-vs2022-x64` (`.vscode/settings.json`
+> já está configurado assim) — ele não depende de vcvars. Sem vcvars, o CMake
+> falha com `LNK1104: não é possível abrir 'kernel32.lib'`.
 
 ### 3.3. Presets disponíveis
 
@@ -132,7 +135,7 @@ feature `tests` do vcpkg e a primeira compilação do onnxruntime leva
 ## 5. Testes
 
 ```powershell
-.\scripts\build_windows.ps1
+.\setup.ps1 -SkipInstall
 ctest --test-dir build\msvc-release --output-on-failure
 ```
 
@@ -182,7 +185,7 @@ Adiciona o caso `CompareWithONNXRuntime` (compara saídas do Fujin vs ONNX Runti
 | Operações numéricas | `src/core/ops/reference/reference_ops.cpp` |
 | Execução | `src/core/executor/executor.cpp` |
 | Backend CPU | `src/core/backend/cpu_backend.cpp` |
-| Importador ONNX | `src/core/backends/onnxruntime_interop/onnx_importer.cpp` |
+| Importador ONNX | `src/core/interop/onnx/onnx_importer.cpp` |
 | Arquiteturas built-in | `src/core/architectures/{unet2d,architecture_registry}.{h,cpp}` |
 | CLI | `src/cli/main.cpp` |
 | Build | `CMakeLists.txt`, `CMakePresets.json`, `vcpkg.json` |

@@ -1,4 +1,4 @@
-#include "core/backends/onnxruntime_interop/onnx_importer.h"
+#include "core/interop/onnx/onnx_importer.h"
 #include "core/backend/cpu_backend.h"
 #include "core/executor/executor.h"
 #include <gtest/gtest.h>
@@ -34,7 +34,6 @@ TEST(MNISTEndToEndTest, ExecuteWithCPUBackend) {
     Executor exec(g, backend);
     exec.prepare();
 
-    // Fill all tensors with zeros
     for (auto& t : g.tensors()) {
         t->fill(0.0f);
     }
@@ -53,7 +52,6 @@ TEST(MNISTEndToEndTest, ExecuteWithCPUBackend) {
 
 #ifdef FUJIN_HAS_ONNXRUNTIME
 TEST(MNISTEndToEndTest, CompareWithONNXRuntime) {
-    // Run Fujin
     ONNXImporter imp;
     Graph g = imp.load("tests/models/mnist-8.onnx");
     ASSERT_TRUE(g.validate());
@@ -70,7 +68,6 @@ TEST(MNISTEndToEndTest, CompareWithONNXRuntime) {
     auto* fujin_out = *g.outputs().begin();
     float* fujin_data = fujin_out->data<float>();
 
-    // Run ONNX Runtime
     Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "test");
     Ort::SessionOptions session_options;
     session_options.SetIntraOpNumThreads(1);
@@ -79,7 +76,6 @@ TEST(MNISTEndToEndTest, CompareWithONNXRuntime) {
 
     Ort::AllocatorWithDefaultOptions allocator;
 
-    // Input shape
     std::vector<int64_t> input_shape = {1, 1, 28, 28};
     size_t input_size = 1 * 1 * 28 * 28;
     std::vector<float> input_data(input_size, 0.0f);
@@ -102,7 +98,6 @@ TEST(MNISTEndToEndTest, CompareWithONNXRuntime) {
     EXPECT_EQ(ort_shape[0], 1);
     EXPECT_EQ(ort_shape[1], 10);
 
-    // Compare with combined tolerance: |a - b| <= atol + rtol * |b|
     double rtol = 1e-4;
     double atol = 1e-5;
     for (int64_t i = 0; i < 10; ++i) {

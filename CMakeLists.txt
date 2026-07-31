@@ -33,15 +33,23 @@ option(FUJIN_BUILD_TESTS "Build Fujin tests" ON)
 option(FUJIN_ENABLE_WARNINGS "Enable strict compiler warnings" ON)
 
 # -----------------------------------------------------------------------------
-# CUDA toolkit (disabled by default; CCCL headers in CUDA 13+ conflict with MSVC C++20)
+# CUDA toolkit detection (always: lets the IDE index CUDA headers)
+# Building CUDA sources is gated by FUJIN_ENABLE_CUDA (OFF by default;
+# CUDA 13+ CCCL headers conflict with MSVC C++20 in some configs).
 # -----------------------------------------------------------------------------
+find_package(CUDAToolkit QUIET)
+if(CUDAToolkit_FOUND)
+    message(STATUS "CUDA Toolkit ${CUDAToolkit_VERSION} detected")
+endif()
+
 option(FUJIN_ENABLE_CUDA "Enable CUDA backend" OFF)
 if(FUJIN_ENABLE_CUDA)
-    find_package(CUDAToolkit QUIET)
     if(CUDAToolkit_FOUND)
         enable_language(CUDA)
         set(CMAKE_CUDA_ARCHITECTURES "75" CACHE STRING "NVIDIA GPU architecture")
         set(FUJIN_HAS_CUDA ON CACHE INTERNAL "")
+    else()
+        message(FATAL_ERROR "FUJIN_ENABLE_CUDA=ON but CUDA Toolkit was not found")
     endif()
 endif()
 

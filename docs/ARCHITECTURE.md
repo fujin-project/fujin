@@ -74,8 +74,9 @@ Os passes analisam e transformam o `Graph` antes da execução:
 - Execução assíncrona utilizando **CUDA Streams** e **CUDA Graphs**.
 - Uso de **Tensor Cores** para operações em `FP16` e `INT8` na arquitetura Turing (RTX 2060S).
 
-### 4.3. ONNX Runtime Interop (`core/backends/onnxruntime_interop/`)
-- Módulo opcional para importação de modelos no formato `.onnx` para a IR do Fujin, bem como exportação do grafo otimizado.
+### 4.3. ONNX Interop (`core/interop/onnx/`)
+- Módulo de importação de modelos no formato `.onnx` para a IR do Fujin
+  (`ONNXImporter`), usando o parse protobuf do ONNX. Exportação do grafo otimizado fica para o futuro.
 
 ---
 

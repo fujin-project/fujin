@@ -63,6 +63,34 @@
       }
     },
     {
+      "name": "linux-gcc-release",
+      "displayName": "Linux GCC Release (primary Linux)",
+      "description": "Primary Linux build used by setup.sh.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-gcc-release",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_STANDARD": "20",
+        "FUJIN_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "linux-clang-release",
+      "displayName": "Linux Clang Release (secondary Linux)",
+      "description": "Alternative Linux build using Clang.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-clang-release",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_STANDARD": "20",
+        "FUJIN_BUILD_TESTS": "ON"
+      }
+    },
+    {
       "name": "wsl-gcc-release",
       "displayName": "WSL2 GCC Release (secondary)",
       "description": "Secondary: Linux baseline build for cross-platform validation.",
@@ -107,6 +135,14 @@
     {
       "name": "windows-vs2022-x64",
       "configurePreset": "windows-vs2022-x64"
+    },
+    {
+      "name": "linux-gcc-release",
+      "configurePreset": "linux-gcc-release"
+    },
+    {
+      "name": "linux-clang-release",
+      "configurePreset": "linux-clang-release"
     },
     {
       "name": "wsl-gcc-release",

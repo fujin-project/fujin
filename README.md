@@ -35,32 +35,38 @@ Na mitologia japonesa, **Fujin** é o deus dos ventos — simbolizando a velocid
 
 ## Quick Start (Windows)
 
-### 1. Instalar pré-requisitos automaticamente
+### 1. Setup completo — um único comando
 
 ```powershell
-.\scripts\ensure-prereqs.ps1 -AutoInstall
+.\setup.ps1
 ```
 
-Isso verifica e instala (com sua confirmação):
-- MSVC Build Tools 2022
-- CMake ≥ 3.25
-- Ninja
-- Git
-- vcpkg (gerenciador de dependências C++)
+Isso faz tudo, em ordem:
 
-### 2. Compilar
+1. Instala os pré-requisitos (MSVC Build Tools, CMake, Ninja, Git, vcpkg — com sua confirmação)
+2. Compila o Fujin (Release)
+3. Roda os testes
+4. Instala o `fujin-cli` no PATH
+
+### 2. Verificar
 
 ```powershell
-.\scripts\build_windows.ps1
+fujin-cli --help
+fujin-cli run tests\models\mnist-8.onnx
 ```
 
-### 3. Verificar
+### Opções do setup
 
-```powershell
-.\build\msvc-release\fujin_env_check.exe
-```
+| Comando | O que faz |
+|---|---|
+| `.\setup.ps1` | Fluxo completo (prereqs + build + testes + instalar CLI) |
+| `.\setup.ps1 -SkipInstall` | Build sem instalar no PATH |
+| `.\setup.ps1 -SkipTests` | Pula os testes |
+| `.\setup.ps1 -SkipPrereqs` | Não instala ferramentas (usa as existentes) |
+| `.\setup.ps1 -Debug` | Build Debug |
+| `.\setup.ps1 -WithOnnxTests` | Habilita testes de comparação com ONNX Runtime (1º build lento) |
 
-### 4. Executar testes
+### Testes
 
 ```powershell
 ctest --test-dir build\msvc-release --output-on-failure
@@ -71,21 +77,29 @@ exceção limpa — é uma limitação conhecida, não um crash.
 
 > **Sobre o ONNX Runtime:** a aplicação (lib + CLI) não usa ONNX Runtime. Ele só é
 > necessário para o teste de comparação `CompareWithONNXRuntime`, que é **opcional**
-> e compilado apenas com `.\scripts\build_windows.ps1 -WithOnnxTests`
+> e compilado apenas com `.\setup.ps1 -WithOnnxTests`
 > (primeiro build demora — compila o runtime do source).
 
-### 5. Instalar o CLI
+---
 
-```powershell
-.\scripts\install.ps1 -AddToPath
+## Quick Start (Linux)
+
+### 1. Setup completo — um único comando
+
+```bash
+./setup.sh
 ```
 
-### 6. Usar
+Equivalente ao Windows: instala pré-requisitos (via apt/dnf/pacman), clona o
+vcpkg, compila, roda testes e instala o `fujin-cli` em `~/.local/bin`.
 
-```powershell
-fujin-cli --help
-fujin-cli run tests\models\mnist-8.onnx
-```
+| Comando | O que faz |
+|---|---|
+| `./setup.sh` | Fluxo completo |
+| `./setup.sh --skip-install` | Build sem instalar |
+| `./setup.sh --skip-tests` | Pula os testes |
+| `./setup.sh --skip-prereqs` | Não instala pacotes do sistema |
+| `./setup.sh --clang` | Usa Clang em vez de GCC |
 
 ---
 

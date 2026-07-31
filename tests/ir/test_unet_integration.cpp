@@ -13,7 +13,6 @@ TEST(UNetTest, BuildAndValidate) {
     EXPECT_FALSE(g.nodes().empty());
     EXPECT_FALSE(g.tensors().empty());
     EXPECT_TRUE(g.outputs().size() > 0);
-    // Check output shape
     auto* out = *g.outputs().begin();
     EXPECT_EQ(out->shape(), (Shape{1, 2, 256, 256}));
 }
@@ -26,7 +25,6 @@ TEST(UNetTest, ExecuteWithCPUBackend) {
     Executor exec(g, backend);
     exec.prepare();
 
-    // Fill all tensor data with small random values to verify no crash
     for (auto& tensor_ptr : g.tensors()) {
         auto& t = *tensor_ptr;
         if (t.numel() > 0) {
@@ -39,7 +37,6 @@ TEST(UNetTest, ExecuteWithCPUBackend) {
 
     exec.run();
 
-    // After execution, output tensor should have proper shape
     auto* out = *g.outputs().begin();
     EXPECT_EQ(out->shape(), (Shape{1, 2, 256, 256}));
     EXPECT_NO_THROW({

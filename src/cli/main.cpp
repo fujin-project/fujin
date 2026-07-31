@@ -1,4 +1,4 @@
-#include "core/backends/onnxruntime_interop/onnx_importer.h"
+#include "core/interop/onnx/onnx_importer.h"
 #include "core/backend/cpu_backend.h"
 #include "core/executor/executor.h"
 #include <iostream>

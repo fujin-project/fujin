@@ -7,6 +7,73 @@
 
 namespace fujin {
 
+namespace {
+
+Node* find_producer(const std::vector<std::unique_ptr<Node>>& nodes, Tensor* tensor) {
+    for (const auto& node : nodes) {
+        const auto& outputs = node->outputs();
+        if (std::find(outputs.begin(), outputs.end(), tensor) != outputs.end()) {
+            return node.get();
+        }
+    }
+    return nullptr;
+}
+
+std::vector<Node*> find_consumers(const std::vector<std::unique_ptr<Node>>& nodes, Tensor* tensor) {
+    std::vector<Node*> consumers;
+    for (const auto& node : nodes) {
+        const auto& inputs = node->inputs();
+        if (std::find(inputs.begin(), inputs.end(), tensor) != inputs.end()) {
+            consumers.push_back(node.get());
+        }
+    }
+    return consumers;
+}
+
+std::unordered_map<std::size_t, int> compute_in_degrees(const std::vector<std::unique_ptr<Node>>& nodes) {
+    std::unordered_map<std::size_t, int> in_degree;
+    for (const auto& node : nodes) {
+        in_degree[node->id()] = 0;
+    }
+    for (const auto& node : nodes) {
+        for (Tensor* input : node->inputs()) {
+            if (find_producer(nodes, input) != nullptr) {
+                in_degree[node->id()]++;
+            }
+        }
+    }
+    return in_degree;
+}
+
+void schedule_consumers(const std::vector<std::unique_ptr<Node>>& nodes, Tensor* tensor, std::unordered_map<std::size_t, int>& in_degree, std::queue<Node*>& queue) {
+    for (Node* consumer : find_consumers(nodes, tensor)) {
+        if (--in_degree[consumer->id()] == 0) {
+            queue.push(consumer);
+        }
+    }
+}
+
+void remove_unreachable_nodes(std::vector<std::unique_ptr<Node>>& nodes, const std::set<Tensor*>& reachable_tensors) {
+    for (auto it = nodes.begin(); it != nodes.end();) {
+        Node* node = it->get();
+        bool has_reachable_output = false;
+        for (Tensor* output : node->outputs()) {
+            if (reachable_tensors.count(output)) {
+                has_reachable_output = true;
+                break;
+            }
+        }
+        if (node->outputs().empty()) has_reachable_output = true;
+        if (has_reachable_output) {
+            ++it;
+        } else {
+            it = nodes.erase(it);
+        }
+    }
+}
+
+} // namespace
+
 Node* Graph::add_node(OpType op, AttrMap attrs) {
     auto node = std::make_unique<Node>(op, std::move(attrs));
     auto* ptr = node.get();
@@ -36,43 +103,20 @@ void Graph::mark_output(Tensor* t) {
 }
 
 std::vector<Node*> Graph::topological_sort() const {
-    std::unordered_map<std::size_t, int> in_degree;
-    for (const auto& node : nodes_) {
-        in_degree[node->id()] = 0;
-    }
-    for (const auto& node : nodes_) {
-        for (auto* inp : node->inputs()) {
-            // find node that produces this tensor
-            for (const auto& n : nodes_) {
-                auto& outs = n->outputs();
-                if (std::find(outs.begin(), outs.end(), inp) != outs.end()) {
-                    in_degree[node->id()]++;
-                    break;
-                }
-            }
-        }
-    }
-    std::queue<Node*> q;
+    auto in_degree = compute_in_degrees(nodes_);
+    std::queue<Node*> queue;
     for (const auto& node : nodes_) {
         if (in_degree[node->id()] == 0) {
-            q.push(node.get());
+            queue.push(node.get());
         }
     }
     std::vector<Node*> sorted;
-    while (!q.empty()) {
-        auto* n = q.front();
-        q.pop();
-        sorted.push_back(n);
-        for (auto* out : n->outputs()) {
-            // find consumers of this tensor
-            for (const auto& node : nodes_) {
-                auto& ins = node->inputs();
-                if (std::find(ins.begin(), ins.end(), out) != ins.end()) {
-                    if (--in_degree[node->id()] == 0) {
-                        q.push(node.get());
-                    }
-                }
-            }
+    while (!queue.empty()) {
+        Node* node = queue.front();
+        queue.pop();
+        sorted.push_back(node);
+        for (Tensor* output : node->outputs()) {
+            schedule_consumers(nodes_, output, in_degree, queue);
         }
     }
     return sorted;
@@ -81,26 +125,12 @@ std::vector<Node*> Graph::topological_sort() const {
 void Graph::dead_code_elimination() {
     auto sorted = topological_sort();
     std::set<Tensor*> used;
-    for (auto* n : sorted) {
-        for (auto* in : n->inputs()) used.insert(in);
-        for (auto* w : n->weights()) used.insert(w);
+    for (Node* node : sorted) {
+        for (Tensor* input : node->inputs()) used.insert(input);
+        for (Tensor* weight : node->weights()) used.insert(weight);
     }
-    for (auto* out : outputs_) used.insert(out);
-    // remove nodes that don't produce any used tensor
-    // simple approach: remove nodes whose outputs are not used
-    for (auto it = nodes_.begin(); it != nodes_.end(); ) {
-        auto* n = it->get();
-        bool reachable = false;
-        for (auto* out : n->outputs()) {
-            if (used.count(out)) { reachable = true; break; }
-        }
-        if (n->outputs().empty()) reachable = true; // keep side-effect nodes? placeholder
-        if (!reachable) {
-            it = nodes_.erase(it);
-        } else {
-            ++it;
-        }
-    }
+    for (Tensor* output : outputs_) used.insert(output);
+    remove_unreachable_nodes(nodes_, used);
 }
 
 bool Graph::validate() const {

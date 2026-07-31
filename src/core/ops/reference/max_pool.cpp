@@ -86,7 +86,7 @@ void max_pool_3d(const Tensor& input, Tensor& output, const AttrMap& attrs) {
     (void)input;
     (void)output;
     (void)attrs;
-    // placeholder
+    throw std::runtime_error("max_pool_3d is not implemented");
 }
 
 } // namespace reference
