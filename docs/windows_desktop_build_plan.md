@@ -1,52 +1,56 @@
-: # Plano de Builds Desktop para Windows
+# Builds Desktop para Windows
 
-Este documento descreve como serão gerados os builds nativos Windows do Fujin no futuro, sem alterar o fluxo de desenvolvimento WSL2 adotado na Fase 0.
+Este documento descreve o estado atual e os planos futuros para os builds
+nativos Windows do Fujin.
 
-## Quando este plano entra em ação
-
-A partir da **Fase 3** do roadmap, quando forem desenvolvidos:
-
-- `fujin-cli` (interface de linha de comando nativa Windows)
-- App Desktop com **Dear ImGui** + **OpenCV**
-- Empacotamento via **CPack** (`.exe` e `.AppImage` no Linux)
-
-Até lá, o desenvolvimento continua **100% dentro do WSL2**.
+> **Status:** o build Windows nativo (MSVC + Ninja) já é o **ambiente primário**
+> de desenvolvimento. O `fujin-cli` é compilado e instalado como `.exe`.
+> Empacotamento (instalador/zip) e o app desktop (Dear ImGui) são planos futuros.
 
 ---
 
-## Objetivo do build Windows
+## Estado atual (implementado)
 
-Gerar artefatos nativos Windows a partir do mesmo código-fonte:
+- `fujin-cli.exe` — build nativo Windows via preset `windows-msvc-ninja-release`
+- `fujin_env_check.exe` — smoke test do ambiente
+- Instalação do CLI no PATH do usuário via `scripts/install.ps1 -AddToPath`
+- Gerenciamento de dependências via **vcpkg manifest** (`vcpkg.json`):
+  `protobuf` + `onnx` obrigatórios; `onnxruntime` opcional (feature `tests`)
+- Auto-instalação de pré-requisitos: `scripts/ensure-prereqs.ps1 -AutoInstall`
+- Descoberta automática do MSVC via `vswhere`: `scripts/enter_vcvars.ps1`
 
-- `fujin-cli.exe`
-- `fujin-desktop.exe`
-- Instalador `.exe` (NSIS ou WiX)
-- Pacote `.zip` portátil
+## Objetivo do build Windows (futuro)
 
----
+Gerar artefatos nativos Windows empacotados a partir do mesmo código-fonte:
+
+- `fujin-cli.exe` (✅ já existe como binário de build)
+- `fujin-desktop.exe` (app GUI com Dear ImGui — **não iniciado**)
+- Instalador `.exe` (NSIS ou WiX) — **não iniciado**
+- Pacote `.zip` portátil — **não iniciado**
 
 ## Stack de build Windows
 
 | Componente | Ferramenta | Motivo |
 |---|---|---|
-| Compilador | **MSVC Build Tools 2022** | Necessário para compatibilidade com Dear ImGui, OpenCV e futuro CUDA no Windows |
+| Compilador | **MSVC Build Tools 2022** | Ambiente primário; compatível com CUDA no Windows |
 | Build system | **CMake** | Mesmo `CMakeLists.txt` usado no WSL |
-| Gerador | **Ninja** ou **Visual Studio 2022** | Ninja é mais rápido; VS2022 é mais fácil em CI |
-| GUI | **Dear ImGui** + backend **GLFW/SDL2** + **OpenCV** | Stack definida na Fase 3 |
-| Empacotamento | **CPack** + **NSIS** / **WiX** | Geração do instalador `.exe` |
-| Gerenciador de deps | **vcpkg** ou binários pré-compilados | Obter OpenCV, GLFW/SDL2 de forma reprodutível |
+| Gerador | **Ninja** (primário) ou **Visual Studio 2022** (fallback) | Ninja é mais rápido; VS2022 é mais fácil em CI |
+| Gerenciador de deps | **vcpkg** (manifest `vcpkg.json`) | Repro-dutível, sem caminhos absolutos |
+| GUI (futuro) | **Dear ImGui** + backend **GLFW/SDL2** + **OpenCV** | Fase 3 do roadmap |
+| Empacotamento (futuro) | **CPack** + **NSIS** / **WiX** | Geração do instalador `.exe` |
 
----
+## Presets CMake existentes
 
-## Presets CMake reservados
+Os presets Windows já estão criados e ativos no `CMakePresets.json`:
 
-Os presets Windows já estão criados no `CMakePresets.json` com prefixo `[Future]`:
+| Preset | Uso |
+|---|---|
+| `windows-msvc-ninja-release` | Build principal (primário) |
+| `windows-msvc-ninja-debug` | Build de debug |
+| `windows-vs2022-x64` | Fallback (funciona sem vcvars) |
+| `windows-msvc-ninja-release-with-onnx-tests` | + teste de comparação com ONNX Runtime |
 
-- `windows-vs2022-x64`
-- `windows-msvc-ninja-debug`
-- `windows-msvc-ninja-release`
-
-Na Fase 3, eles serão ativados e podemos adicionar um novo preset específico para desktop:
+Para o futuro app desktop, adicionar um preset específico:
 
 ```json
 {
@@ -63,56 +67,19 @@ Na Fase 3, eles serão ativados e podemos adicionar um novo preset específico p
 }
 ```
 
-> `CMAKE_MSVC_RUNTIME_LIBRARY: MultiThreaded` evita depender do Visual C++ Redistributable no computador do usuário final.
+> `CMAKE_MSVC_RUNTIME_LIBRARY: MultiThreaded` evita depender do Visual C++
+> Redistributable no computador do usuário final.
 
----
-
-## Fluxo de build Windows (futuro)
+## Fluxo de build Windows
 
 ### 1. Ambiente local (desenvolvedor)
 
-Abrir o **Developer PowerShell for VS 2022**:
-
 ```powershell
-cd F:\Projetos\fujin
-cmake --preset windows-desktop-release
-cmake --build --preset windows-desktop-release
+.\scripts\build_windows.ps1 -Setup   # 1ª vez
+.\scripts\build_windows.ps1          # builds seguintes
 ```
 
-### 2. CI/CD via GitHub Actions
-
-Workflow `.github/workflows/build-windows.yml`:
-
-```yaml
-name: Build Windows Desktop
-on:
-  push:
-    tags: ['v*']
-
-jobs:
-  build:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: microsoft/setup-msbuild@v2
-      - name: Install dependencies
-        run: |
-          vcpkg install opencv4:x64-windows
-          vcpkg install glfw3:x64-windows
-      - name: Configure
-        run: cmake --preset windows-desktop-release
-      - name: Build
-        run: cmake --build --preset windows-desktop-release
-      - name: Package
-        run: cpack -C Release --config build/windows-desktop-release/CPackConfig.cmake
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: fujin-windows
-          path: build/windows-desktop-release/*.exe
-```
-
-### 3. Empacotamento
+### 2. Empacotamento (futuro)
 
 ```powershell
 cpack -C Release --config build/windows-desktop-release/CPackConfig.cmake
@@ -123,7 +90,32 @@ Saídas esperadas:
 - `fujin-<version>-win64.exe`
 - `fujin-<version>-win64.zip`
 
----
+### 3. CI/CD via GitHub Actions (futuro)
+
+Workflow `.github/workflows/build-windows.yml` (esboço):
+
+```yaml
+name: Build Windows
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: Configure
+        run: cmake --preset windows-msvc-ninja-release
+      - name: Build
+        run: cmake --build --preset windows-msvc-ninja-release
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fujin-windows
+          path: build/msvc-release/src/*.exe
+```
 
 ## Considerações importantes
 
@@ -136,26 +128,25 @@ Saídas esperadas:
 ### Compatibilidade de código
 
 - O código C++20 deve compilar tanto no GCC/Clang (WSL2) quanto no MSVC (Windows).
-- Diretivas condicionais (`#ifdef _WIN32`) devem ser usadas apenas para partes específicas do OS (ex.: caminhos, GUI nativa).
+- Diretivas condicionais (`#ifdef _WIN32`) devem ser usadas apenas para partes
+  específicas do OS (ex.: caminhos, GUI nativa).
 
 ### CUDA no Windows
 
-- O backend CUDA pode ser validado tanto no WSL2 quanto no Windows nativo.
-- A prioridade é o WSL2, mas o Windows nativo será testado na CI para garantir compatibilidade.
+- O backend CUDA é desabilitado por padrão (`FUJIN_ENABLE_CUDA=OFF`).
+- Pode ser habilitado com `-DFUJIN_ENABLE_CUDA=ON` (requer CUDA Toolkit 11+).
 
 ### Espaço em disco
 
-- A instalação do MSVC Build Tools consome ~10–12 GB no `C:`.
-- Por isso, este ambiente só será instalado quando realmente necessário (Fase 3).
-- Até lá, o desenvolvimento ocorre no WSL2 com disco virtual em outro drive.
+- A instalação do MSVC Build Tools consome ~10–12 GB.
+- O vcpkg compila as dependências do projeto em ~1-2 GB em `installed/`.
 
----
+## Checklist para o app desktop (Fase 3)
 
-## Checklist para ativação na Fase 3
-
-- [ ] Instalar MSVC Build Tools 2022 + Windows SDK
-- [ ] Instalar vcpkg e dependências desktop (OpenCV, GLFW/SDL2)
-- [ ] Ativar preset `windows-desktop-release`
+- [ ] Instalar/validar MSVC Build Tools 2022 + Windows SDK
+- [ ] Adicionar dependências desktop via vcpkg (OpenCV, GLFW/SDL2) como feature
+- [ ] Criar preset `windows-desktop-release`
+- [ ] Implementar app GUI (Dear ImGui)
 - [ ] Configurar CPack com NSIS ou WiX
 - [ ] Criar workflow GitHub Actions para build Windows
 - [ ] Gerar e testar instalador `.exe`

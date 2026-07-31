@@ -259,5 +259,47 @@ void linear(const Tensor& input, const Tensor& weights, const Tensor* bias, Tens
     }
 }
 
+void reshape(const Tensor& input, Tensor& output, const AttrMap& attrs) {
+    auto it = attrs.find("shape");
+    if (it == attrs.end() || !std::holds_alternative<Shape>(it->second.value)) {
+        throw std::invalid_argument("reshape requires 'shape' attribute");
+    }
+    Shape target = std::get<Shape>(it->second.value);
+    Shape input_shape = input.shape();
+    for (int64_t i = 0; i < static_cast<int64_t>(target.size()) && i < static_cast<int64_t>(input_shape.size()); ++i) {
+        if (target[i] == 0) target[i] = input_shape[i];
+    }
+    output.reshape(target);
+    std::memcpy(output.data<float>(), input.data<float>(), static_cast<std::size_t>(input.bytes()));
+}
+
+void matmul(const Tensor& a, const Tensor& b, Tensor& output) {
+    auto a_shape = a.shape();
+    auto b_shape = b.shape();
+    if (a_shape.size() != 2 || b_shape.size() != 2) {
+        throw std::invalid_argument("matmul currently supports only 2D inputs");
+    }
+    int64_t M = a_shape[0], K = a_shape[1];
+    if (K != b_shape[0]) {
+        throw std::invalid_argument("matmul: inner dimensions mismatch");
+    }
+    int64_t N = b_shape[1];
+    output.reshape({M, N});
+
+    auto* pa = a.data<float>();
+    auto* pb = b.data<float>();
+    auto* out = output.data<float>();
+
+    for (int64_t m = 0; m < M; ++m) {
+        for (int64_t n = 0; n < N; ++n) {
+            float sum = 0.0f;
+            for (int64_t k = 0; k < K; ++k) {
+                sum += pa[m * K + k] * pb[k * N + n];
+            }
+            out[m * N + n] = sum;
+        }
+    }
+}
+
 } // namespace reference
 } // namespace fujin

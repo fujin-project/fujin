@@ -1,0 +1,19 @@
+{
+  "name": "fujin",
+  "version": "0.0.1",
+  "description": "Open Source Research & Execution Engine for Efficient Computer Vision",
+  "homepage": "https://github.com/fujin-org/fujin",
+  "dependencies": [
+    "protobuf",
+    "onnx"
+  ],
+  "features": {
+    "tests": {
+      "description": "ONNX Runtime comparison tests (executes models with Microsoft ONNX Runtime to validate Fujin output)",
+      "dependencies": [
+        "onnxruntime"
+      ]
+    }
+  },
+  "builtin-baseline": "9d7f79f56ae1a9b4704d6a7fb8237e347a974133"
+}

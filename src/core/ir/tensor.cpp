@@ -120,8 +120,13 @@ bool Tensor::is_contiguous() const {
 }
 
 void Tensor::reshape(const Shape& new_shape) {
+    int64_t old_bytes = bytes();
     shape_ = new_shape;
     compute_strides();
+    if (bytes() > old_bytes) {
+        release();
+        allocate();
+    }
 }
 
 void Tensor::fill(float value) {

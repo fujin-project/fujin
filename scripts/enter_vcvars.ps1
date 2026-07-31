@@ -4,44 +4,64 @@
     Loads MSVC environment variables (vcvarsall.bat x64) into the current PowerShell session.
 
 .DESCRIPTION
-    Locates vcvarsall.bat, runs it with x64, and applies all environment variables
-    (INCLUDE, LIB, LIBPATH, PATH, etc.) to the current process.
+    Locates vcvarsall.bat via vswhere.exe or common paths, runs it with x64,
+    and applies all environment variables to the current process.
 
     Usage: . .\scripts\enter_vcvars.ps1
 #>
 
-$vcvarsPath = 'E:\BuildTools2022\VC\Auxiliary\Build\vcvarsall.bat'
+$ErrorActionPreference = "Stop"
 
-if (-not (Test-Path -LiteralPath $vcvarsPath)) {
-    Write-Error "vcvarsall.bat nao encontrado em: $vcvarsPath"
-    Write-Error "Verifique se o MSVC Build Tools esta instalado em E:\BuildTools2022."
-    return
+$vcvarsPath = ""
+
+# 1. Try vswhere (official VS detection tool)
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+if (Test-Path $vswhere) {
+    $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+    if ($vsPath) {
+        $candidate = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
+        if (Test-Path $candidate) {
+            $vcvarsPath = $candidate
+        }
+    }
 }
 
-Write-Host "Carregando vcvarsall.bat (x64)..." -ForegroundColor Cyan
-
-$scriptBlock = {
-    param($vcvars)
-    cmd /c "`"$vcvars`" x64 > nul 2>&1 && set"
+# 2. Fallback: common install paths
+if (-not $vcvarsPath) {
+    $commonPaths = @(
+        "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvarsall.bat",
+        "C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvarsall.bat",
+        "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat",
+        "C:\Program Files\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvarsall.bat",
+        "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvarsall.bat"
+    )
+    foreach ($p in $commonPaths) {
+        if (Test-Path $p) {
+            $vcvarsPath = $p
+            break
+        }
+    }
 }
 
-$output = & $scriptBlock $vcvarsPath
+if (-not $vcvarsPath) {
+    Write-Error "MSVC Build Tools nao encontrado."
+    Write-Error "Instale via: winget install Microsoft.VisualStudio.2022.BuildTools --override '--wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'"
+    Write-Error "Ou execute: .\scripts\ensure-prereqs.ps1 -AutoInstall"
+    exit 1
+}
 
+Write-Host "Carregando: $vcvarsPath" -ForegroundColor Cyan
+
+$output = cmd /c "`"$vcvarsPath`" x64 > nul 2>&1 && set"
 if (-not $output) {
-    Write-Error "Falha ao executar vcvarsall.bat. Verifique se o MSVC esta instalado corretamente."
-    return
+    Write-Error "Falha ao executar vcvarsall.bat."
+    exit 1
 }
 
 foreach ($line in $output) {
     if ($line -match '^(INCLUDE|LIB|LIBPATH|PATH|UCRTVersion|WindowsSDKLibVersion|WindowsSdkDir|VCINSTALLDIR|VisualStudioVersion|VCToolsInstallDir|VSCMD_ARG_app_plat|WindowsSDKVersion)=(.+)$') {
         [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
     }
-}
-
-# Ensure cl.exe is in PATH if not already
-$msvcBin = 'E:\BuildTools2022\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64'
-if ($env:PATH -notlike "*$msvcBin*") {
-    $env:PATH = "$msvcBin;$env:PATH"
 }
 
 Write-Host "Ambiente MSVC carregado com sucesso." -ForegroundColor Green

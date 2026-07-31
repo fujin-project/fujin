@@ -8,17 +8,20 @@ Este documento acompanha o estado atual de implementação e o planejamento por 
 
 | Componente | Estado | Observações |
 |---|---|---|
-| IR (`Graph` / `Node` / `Tensor`) | Não iniciado | Prioridade absoluta (Fase 0) |
-| `ArchitectureRegistry` | Não iniciado | Depende do IR |
-| `ops/conv` (Conv2D / Conv3D / Separable) | Não iniciado | Fase 1 |
+| IR (`Graph` / `Node` / `Tensor`) | ✅ Implementado | `src/core/ir/` — shape inference, top-sort, DCE |
+| `ArchitectureRegistry` | ✅ Implementado | `src/core/architectures/architecture_registry.cpp` |
+| `ops/reference` (Conv2D, MaxPool, MatMul, ...) | ✅ Implementado | `src/core/ops/reference/` — FP32, NCHW; sem Conv3D/Separable |
 | `ops/attention` (Window / MultiHead) | Não iniciado | Fase 4 |
-| Backend CPU (AVX2 / OpenMP) | Não iniciado | Fase 1 |
-| Backend CUDA (Turing FP16/INT8) | Não iniciado | Fase 1 |
-| `onnxruntime_interop` | Não iniciado | Import/Export |
+| Backend CPU (referência FP32) | ✅ Implementado | `src/core/backend/cpu_backend.cpp` (sem AVX2/OpenMP ainda) |
+| Backend CUDA (Turing FP16/INT8) | ⚠️ Esqueleto | Compila com `FUJIN_ENABLE_CUDA=ON`; execução não completa |
+| `onnxruntime_interop` (import ONNX) | ✅ Implementado | `ONNXImporter` — parse `.onnx` via protobuf |
+| Export ONNX | Não iniciado | Futuro |
 | `passes/QuantizationPass` | Não iniciado | Fase 2 |
 | `passes/PruningPass` | Não iniciado | Fase 2 |
 | App Desktop (Dear ImGui) | Não iniciado | Fase 3 |
-| CLI (`fujin-cli`) | Não iniciado | Fase 3 |
+| CLI (`fujin-cli`) | ✅ Implementado | `src/cli/main.cpp` — `fujin-cli run <model.onnx>` |
+| UNet2D built-in | ✅ Implementado | `src/core/architectures/unet2d.cpp` |
+| Build Windows (MSVC + Ninja + vcpkg) | ✅ Implementado | `scripts/` — auto-instalação e instalação do CLI |
 | Benchmarks de Referência | Não iniciado | Requisito para claims públicos |
 
 ---
@@ -26,17 +29,17 @@ Este documento acompanha o estado atual de implementação e o planejamento por 
 ## Fases de Desenvolvimento
 
 ```text
-Fase 0: Fundação da Engine (IR Base)
+Fase 0: Fundação da Engine (IR Base)              ✅ Concluída
   └── Graph, Node, Tensor, CMake, CI, Testes Unitários de Grafo
 
-Fase 1: Primeira Arquitetura Completa + Backends
+Fase 1: Primeira Arquitetura Completa + Backends  ✅ Concluída (parcial: CPU; CUDA esqueleto)
   └── ResNet/UNet 2D, Backend CPU funcional, Backend CUDA básico, Import ONNX
 
 Fase 2: Passes de Otimização & ExperimentRunner
   └── QuantizationPass (INT8), PruningPass, Relatórios PePR comparativos
 
-Fase 3: Ferramentas do Usuário (CLI + GUI Desktop)
-  └── fujin-cli, App Desktop ImGui, Empacotamento CPack (.exe / .AppImage)
+Fase 3: Ferramentas do Usuário (CLI + GUI Desktop)  ⏳ Em andamento
+  └── fujin-cli ✅, App Desktop ImGui, Empacotamento CPack (.exe / .AppImage)
 
 Fase 4: Transformers & Modelos Híbridos
   └── Vision Transformer (ViT), Swin Window Attention, Validação da abstração do IR

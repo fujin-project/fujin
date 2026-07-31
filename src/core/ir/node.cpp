@@ -18,6 +18,7 @@ const char* op_type_name(OpType op) {
         case OpType::Mul:            return "Mul";
         case OpType::Relu:           return "Relu";
         case OpType::MatMul:         return "MatMul";
+        case OpType::Reshape:        return "Reshape";
         case OpType::MaxPool:        return "MaxPool";
         case OpType::Conv2D:         return "Conv2D";
         case OpType::BatchNorm:      return "BatchNorm";

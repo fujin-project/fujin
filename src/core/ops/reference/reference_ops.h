@@ -16,6 +16,8 @@ void conv_transpose2d(const Tensor& input, const Tensor& weights, const Tensor* 
 void global_avg_pool(const Tensor& input, Tensor& output);
 void flatten(const Tensor& input, Tensor& output);
 void linear(const Tensor& input, const Tensor& weights, const Tensor* bias, Tensor& output);
+void reshape(const Tensor& input, Tensor& output, const AttrMap& attrs);
+void matmul(const Tensor& a, const Tensor& b, Tensor& output);
 
 } // namespace reference
 } // namespace fujin

@@ -1,5 +1,22 @@
 cmake_minimum_required(VERSION 3.25)
 
+# -----------------------------------------------------------------------------
+# vcpkg toolchain integration (must be before project() for manifest mode)
+# -----------------------------------------------------------------------------
+if(DEFINED ENV{VCPKG_ROOT})
+    set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE STRING "" FORCE)
+endif()
+
+# ONNX Runtime is only needed for the MNIST comparison test.
+# It pulls heavy transitive dependencies (boost, eigen3, ...), so it is
+# opt-in via the vcpkg "tests" feature and this CMake option.
+option(FUJIN_ENABLE_ONNXRUNTIME_TESTS
+    "Enable ONNX Runtime comparison tests (activates vcpkg feature 'tests')"
+    OFF)
+if(FUJIN_ENABLE_ONNXRUNTIME_TESTS)
+    set(VCPKG_MANIFEST_FEATURES "tests" CACHE STRING "" FORCE)
+endif()
+
 project(fujin
     VERSION 0.0.1
     DESCRIPTION "Open Source Research & Execution Engine for Efficient Computer Vision"
@@ -16,20 +33,16 @@ option(FUJIN_BUILD_TESTS "Build Fujin tests" ON)
 option(FUJIN_ENABLE_WARNINGS "Enable strict compiler warnings" ON)
 
 # -----------------------------------------------------------------------------
-# vcpkg toolchain integration
+# CUDA toolkit (disabled by default; CCCL headers in CUDA 13+ conflict with MSVC C++20)
 # -----------------------------------------------------------------------------
-if(DEFINED ENV{VCPKG_ROOT} AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
-    set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE STRING "")
-endif()
-
-# -----------------------------------------------------------------------------
-# CUDA toolkit
-# -----------------------------------------------------------------------------
-find_package(CUDAToolkit QUIET)
-if(CUDAToolkit_FOUND)
-    enable_language(CUDA)
-    set(CMAKE_CUDA_ARCHITECTURES "75" CACHE STRING "NVIDIA GPU architecture")
-    set(FUJIN_HAS_CUDA ON CACHE INTERNAL "")
+option(FUJIN_ENABLE_CUDA "Enable CUDA backend" OFF)
+if(FUJIN_ENABLE_CUDA)
+    find_package(CUDAToolkit QUIET)
+    if(CUDAToolkit_FOUND)
+        enable_language(CUDA)
+        set(CMAKE_CUDA_ARCHITECTURES "75" CACHE STRING "NVIDIA GPU architecture")
+        set(FUJIN_HAS_CUDA ON CACHE INTERNAL "")
+    endif()
 endif()
 
 # -----------------------------------------------------------------------------

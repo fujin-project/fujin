@@ -579,7 +579,7 @@ Testes existentes:
 As features a seguir estão planejadas e ainda **não implementadas**:
 
 - **Optimization Passes:** `QuantizationPass`, `PruningPass`, `FusionPass`, `WinogradPass`
-- **CLI:** `fujin run`, `fujin optimize`, `fujin benchmark`
+- **CLI avançado:** `fujin optimize`, `fujin benchmark`
 - **GUI Desktop:** Dear ImGui + OpenCV
 - **Bindings Python:** pybind11
 - **Backends adicionais:** execução CUDA completa, ONNX Runtime, TVM
@@ -587,20 +587,80 @@ As features a seguir estão planejadas e ainda **não implementadas**:
 
 ---
 
-## 14. Resumo por Componente
+## 14. Reshape
+
+`OpType::Reshape` muda a forma de um tensor sem alterar os dados subjacentes. Suporta as convenções ONNX de dimensões `0` (manter do input) e `-1` (inferir).
+
+```cpp
+#include "core/ops/reference/reference_ops.h"
+
+Tensor input({1, 16, 4, 4});
+Tensor output;
+
+AttrMap attrs;
+attrs["shape"] = Attr{Shape{1, 256}};
+
+reference::reshape(input, output, attrs);
+// output.shape() == {1, 256}
+```
+
+---
+
+## 15. MatMul
+
+Multiplicação de matrizes 2D. Equivalente a `C = A @ B` (sem transposição de pesos).
+
+```cpp
+Tensor a({1, 256});
+Tensor b({256, 10});
+Tensor output;
+
+reference::matmul(a, b, output);
+// output.shape() == {1, 10}
+```
+
+---
+
+## 16. CLI (`fujin-cli`)
+
+Interface de linha de comando mínima para carregar e executar modelos ONNX.
+
+```powershell
+.\build\msvc-release\fujin-cli.exe run tests\models\mnist-8.onnx
+```
+
+Saída: shape do tensor de saída e top-5 valores.
+
+---
+
+## 17. Teste de Integração MNIST
+
+O teste `test_mnist_end_to_end` carrega `mnist-8.onnx`, executa com `CPUBackend`, e compara os logits com o ONNX Runtime usando tolerância combinada:
+
+```
+|fujin[i] - ort[i]| ≤ 1e-5 + 1e-4 × |ort[i]|
+```
+
+Se o ONNX Runtime não estiver disponível no ambiente, o teste de comparação é pulado (GTEST_SKIP). A validação de carregamento e execução sempre ocorre.
+
+---
+
+## 18. Resumo por Componente
 
 | Componente | Status | Como usar |
 |---|---|---|
 | IR (`Tensor`/`Node`/`Graph`) | ✅ Funcional | `core/ir/*` |
-| Shape inference | ✅ Funcional | `core/ir/shape_inference.h` |
-| Reference ops | ✅ Funcional | `core/ops/reference/*` |
-| Backend CPU | ✅ Funcional | `CPUBackend` |
+| Shape inference | ✅ Funcional (+ `Reshape`, `MatMul`) | `core/ir/shape_inference.h` |
+| Reference ops | ✅ Funcional (+ `reshape`, `matmul`) | `core/ops/reference/*` |
+| Backend CPU | ✅ Funcional (+ `Reshape`, `MatMul`) | `CPUBackend` |
 | Executor | ✅ Funcional | `Executor::prepare()` + `run()` |
 | Arquiteturas built-in | ✅ UNet2D | `build_unet2d()` / `ArchitectureRegistry` |
-| Importador ONNX | ✅ Funcional | `ONNXImporter::load()` |
+| Importador ONNX | ✅ Funcional (+ `Reshape`, `auto_pad`, string attrs) | `ONNXImporter::load()` |
 | Backend CUDA | ⚠️ Esqueleto | `CUDABackend` |
+| CLI | ✅ `fujin-cli run` | `fujin-cli run <modelo.onnx>` |
+| Teste integração MNIST | ✅ Comparativo com ONNX Runtime | `test_mnist_end_to_end` |
 | Optimization passes | ⏳ Futuro | `core/passes/*` |
-| CLI / GUI / Python | ⏳ Futuro | `cli/`, `app/`, `bindings/` |
+| GUI Desktop / Python | ⏳ Futuro | `app/`, `bindings/` |
 
 ---
 

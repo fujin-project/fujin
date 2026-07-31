@@ -16,6 +16,8 @@ bool CPUBackend::supports(const Node& node) const {
         case OpType::GlobalAvgPool:
         case OpType::Flatten:
         case OpType::Linear:
+        case OpType::Reshape:
+        case OpType::MatMul:
             return true;
         default:
             return false;
@@ -84,6 +86,14 @@ void CPUBackend::execute(const Node& node) {
         case OpType::Linear: {
             const Tensor* bias = inputs.size() > 2 ? inputs[2] : nullptr;
             reference::linear(*inputs[0], *inputs[1], bias, *outputs[0]);
+            break;
+        }
+        case OpType::Reshape: {
+            reference::reshape(*inputs[0], *outputs[0], attrs);
+            break;
+        }
+        case OpType::MatMul: {
+            reference::matmul(*inputs[0], *inputs[1], *outputs[0]);
             break;
         }
         default:

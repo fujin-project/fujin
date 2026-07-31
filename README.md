@@ -23,28 +23,105 @@ Na mitologia japonesa, **Fujin** é o deus dos ventos — simbolizando a velocid
 
 ---
 
-## Checklist rápida para executar
+## Documentação
 
-Se você acabou de clonar o repositório, siga este caminho na ordem abaixo:
+| Guia | Público | Conteúdo |
+|---|---|---|
+| [📖 Guia do Usuário](docs/USER_GUIDE.md) | Usuário final | Instalar, usar o `fujin-cli`, executar modelos ONNX |
+| [🔧 Guia do Desenvolvedor](docs/DEVELOPER_GUIDE.md) | Desenvolvedor | Build, testes, estrutura do código, onde mexer |
+| [🏗️ Build detalhado](docs/build.md) | Desenvolvedor | Presets, CUDA, WSL, dependências, formatação |
 
-- [ ] Abrir o projeto no VS Code ou em um PowerShell comum.
-- [ ] Garantir que CMake, Ninja, MSVC Build Tools e Windows SDK estejam instalados.
-- [ ] Carregar o ambiente do MSVC com `. .\\scripts\\enter_vcvars.ps1`.
-- [ ] Configurar o projeto com `cmake --preset windows-msvc-ninja-release`.
-- [ ] Compilar com `cmake --build --preset windows-msvc-ninja-release`.
-- [ ] Executar o binário de verificação com `.\\build\\msvc-release\\fujin_env_check.exe`.
-- [ ] Rodar os testes com `ctest --test-dir build\\msvc-release --output-on-failure`.
+---
 
-Se preferir o fallback Visual Studio 2022, use:
+## Quick Start (Windows)
 
-- [ ] `cmake --preset windows-vs2022-x64`
-- [ ] `cmake --build --preset windows-vs2022-x64 --config Release`
-- [ ] `.\\build\\vs2022\\Release\\fujin_env_check.exe`
+### 1. Instalar pré-requisitos automaticamente
 
-Para validação no Linux/WSL2:
+```powershell
+.\scripts\ensure-prereqs.ps1 -AutoInstall
+```
 
-- [ ] `./scripts/build_wsl.sh wsl-gcc-release`
-- [ ] `./build/wsl-gcc-release/fujin_env_check`
+Isso verifica e instala (com sua confirmação):
+- MSVC Build Tools 2022
+- CMake ≥ 3.25
+- Ninja
+- Git
+- vcpkg (gerenciador de dependências C++)
+
+### 2. Compilar
+
+```powershell
+.\scripts\build_windows.ps1
+```
+
+### 3. Verificar
+
+```powershell
+.\build\msvc-release\fujin_env_check.exe
+```
+
+### 4. Executar testes
+
+```powershell
+ctest --test-dir build\msvc-release --output-on-failure
+```
+
+**Esperado:** 6/7 testes passam. O teste `test_mnist_end_to_end` falha com
+exceção limpa — é uma limitação conhecida, não um crash.
+
+> **Sobre o ONNX Runtime:** a aplicação (lib + CLI) não usa ONNX Runtime. Ele só é
+> necessário para o teste de comparação `CompareWithONNXRuntime`, que é **opcional**
+> e compilado apenas com `.\scripts\build_windows.ps1 -WithOnnxTests`
+> (primeiro build demora — compila o runtime do source).
+
+### 5. Instalar o CLI
+
+```powershell
+.\scripts\install.ps1 -AddToPath
+```
+
+### 6. Usar
+
+```powershell
+fujin-cli --help
+fujin-cli run tests\models\mnist-8.onnx
+```
+
+---
+
+## Build detalhado
+
+Veja o [Guia do Desenvolvedor](docs/DEVELOPER_GUIDE.md) e [`docs/build.md`](docs/build.md):
+- Build passo a passo
+- Presets disponíveis (MSVC + Ninja, VS Generator, WSL)
+- Testes, formatação e lint
+- CUDA opcional
+- VS Code setup
+
+---
+
+## Instalação manual (sem auto-instalação)
+
+Se preferir instalar as ferramentas manualmente:
+
+```powershell
+# 1. MSVC Build Tools 2022 (requer admin)
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+
+# 2. CMake, Ninja, Git
+winget install Kitware.CMake Ninja-build.Ninja Git.Git
+
+# 3. vcpkg
+git clone https://github.com/microsoft/vcpkg.git "$env:LOCALAPPDATA\vcpkg"
+& "$env:LOCALAPPDATA\vcpkg\bootstrap-vcpkg.bat"
+
+# 4. Definir VCPKG_ROOT
+$env:VCPKG_ROOT = "$env:LOCALAPPDATA\vcpkg"
+# Opcional: permanente
+[Environment]::SetEnvironmentVariable('VCPKG_ROOT', $env:VCPKG_ROOT, 'User')
+```
+
+---
 
 ## Missão e Filosofia
 

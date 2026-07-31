@@ -56,8 +56,7 @@ void max_pool_2d(const Tensor& input, Tensor& output, const AttrMap& attrs) {
     int64_t OH = compute_maxpool_output_size(H, kH, sH, pad_h, dil_h, ceil_mode);
     int64_t OW = compute_maxpool_output_size(W, kW, sW, pad_w, dil_w, ceil_mode);
 
-    // output shape assumed already allocated as N x C x OH x OW
-    // simple loop
+    output.reshape({N, C, OH, OW});
     auto* in_ptr = input.data<float>();
     auto* out_ptr = output.data<float>();
 

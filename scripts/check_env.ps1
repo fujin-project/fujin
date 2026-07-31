@@ -1,11 +1,12 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Verifica se o ambiente de build C++ do Fujin está pronto.
+    Verifica se o ambiente de build C++ do Fujin esta pronto.
 #>
 
-# Atualiza PATH do processo com as variáveis de usuário/máquina
-# (necessário quando ferramentas foram instaladas em sessões anteriores).
+$ErrorActionPreference = "Stop"
+
+# Atualiza PATH do processo com variaveis de usuario/maquina
 $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $env:Path = "$machinePath;$userPath"
@@ -28,7 +29,7 @@ function Test-Tool {
     }
 }
 
-Write-Host "Validando ambiente Fujin (C++20) - Windows primario..." -ForegroundColor Cyan
+Write-Host "Validando ambiente Fujin (C++20) - Windows" -ForegroundColor Cyan
 
 Test-Tool 'cmake'
 Test-Tool 'ninja'
@@ -40,12 +41,36 @@ Test-Tool 'mt' '/?'
 Test-Tool 'git'
 Test-Tool 'python'
 
-# Verifica vcvarsall.bat (necessário para builds com Ninja/MSVC)
-$vcvarsPath = 'E:\BuildTools2022\VC\Auxiliary\Build\vcvarsall.bat'
-if (Test-Path -LiteralPath $vcvarsPath) {
-    Write-Host "[OK] vcvarsall.bat em: $vcvarsPath" -ForegroundColor Green
+# Verifica vcvarsall.bat via vswhere
+$vcvarsFound = $false
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+if (Test-Path $vswhere) {
+    $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+    if ($vsPath) {
+        $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
+        if (Test-Path $vcvars) {
+            Write-Host "[OK] vcvarsall.bat em: $vcvars" -ForegroundColor Green
+            $vcvarsFound = $true
+        }
+    }
+}
+if (-not $vcvarsFound) {
+    Write-Host "[FALTANDO] MSVC Build Tools (vcvarsall.bat)" -ForegroundColor Red
+    Write-Host "         Execute: .\scripts\ensure-prereqs.ps1 -AutoInstall" -ForegroundColor Yellow
+}
+
+# Verifica vcpkg
+if ($env:VCPKG_ROOT) {
+    Write-Host "[OK] VCPKG_ROOT = $env:VCPKG_ROOT" -ForegroundColor Green
 } else {
-    Write-Host "[FALTANDO] vcvarsall.bat (MSVC Build Tools)" -ForegroundColor Red
+    Write-Host "[FALTANDO] VCPKG_ROOT nao definido" -ForegroundColor Red
+    $commonVcpkg = @("$env:LOCALAPPDATA\vcpkg", "C:\vcpkg", "$env:USERPROFILE\vcpkg")
+    foreach ($p in $commonVcpkg) {
+        if (Test-Path "$p\vcpkg.exe") {
+            Write-Host "      Dica: defina `$env:VCPKG_ROOT = '$p'" -ForegroundColor Yellow
+            break
+        }
+    }
 }
 
 $wslUbuntu = wsl -l 2>&1 | Select-String 'Ubuntu'
@@ -56,3 +81,4 @@ if ($wslUbuntu) {
 }
 
 Write-Host "`nVerificacao concluida." -ForegroundColor Cyan
+Write-Host "Para auto-instalar pre-requisitos: .\scripts\ensure-prereqs.ps1 -AutoInstall" -ForegroundColor Cyan

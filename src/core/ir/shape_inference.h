@@ -15,5 +15,7 @@ std::optional<Shape> infer_shape_conv_transpose2d(const Shape& input, const Shap
 std::optional<Shape> infer_shape_global_avg_pool(const Shape& input);
 std::optional<Shape> infer_shape_flatten(const Shape& input);
 std::optional<Shape> infer_shape_linear(const Shape& input, int64_t out_features);
+std::optional<Shape> infer_shape_reshape(const Shape& input, const Shape& target);
+std::optional<Shape> infer_shape_matmul(const Shape& a, const Shape& b);
 
 } // namespace fujin

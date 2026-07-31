@@ -146,4 +146,56 @@ std::optional<Shape> infer_shape_linear(const Shape& input, int64_t out_features
     return Shape{input[0], out_features};
 }
 
+std::optional<Shape> infer_shape_reshape(const Shape& input, const Shape& target) {
+    if (input.empty()) return std::nullopt;
+    int64_t input_numel = 1;
+    for (auto d : input) input_numel *= d;
+
+    Shape resolved = target;
+    int64_t known = 1;
+    int64_t inferred_idx = -1;
+
+    for (int64_t i = 0; i < static_cast<int64_t>(resolved.size()); ++i) {
+        if (resolved[i] == -1) {
+            if (inferred_idx >= 0) return std::nullopt;
+            inferred_idx = i;
+        } else if (resolved[i] == 0) {
+            if (i < static_cast<int64_t>(input.size())) {
+                resolved[i] = input[i];
+                known *= resolved[i];
+            } else {
+                return std::nullopt;
+            }
+        } else {
+            known *= resolved[i];
+        }
+    }
+
+    if (inferred_idx >= 0) {
+        if (input_numel % known != 0) return std::nullopt;
+        resolved[inferred_idx] = input_numel / known;
+    }
+
+    int64_t total = 1;
+    for (auto d : resolved) total *= d;
+    if (total != input_numel) return std::nullopt;
+
+    return resolved;
+}
+
+std::optional<Shape> infer_shape_matmul(const Shape& a, const Shape& b) {
+    if (a.size() == 1 && b.size() == 1) {
+        if (a[0] != b[0]) return std::nullopt;
+        return Shape{};
+    }
+    if (a.size() >= 2 && b.size() >= 2) {
+        if (a.back() != b[b.size() - 2]) return std::nullopt;
+        Shape out = a;
+        out.pop_back();
+        out.back() = b.back();
+        return out;
+    }
+    return std::nullopt;
+}
+
 } // namespace fujin

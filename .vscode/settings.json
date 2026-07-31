@@ -4,19 +4,8 @@
   "cmake.configurePreset": "windows-msvc-ninja-release",
   "cmake.buildPreset": "windows-msvc-ninja-release",
   "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
-  "C_Cpp.default.compilerPath": "E:/BuildTools2022/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe",
   "C_Cpp.default.intelliSenseMode": "windows-msvc-x64",
   "C_Cpp.default.cppStandard": "c++20",
-  "C_Cpp.default.includePath": [
-    "${workspaceFolder}/src",
-    "E:/BuildTools2022/VC/Tools/MSVC/14.44.35207/include",
-    "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/ucrt",
-    "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/shared",
-    "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/um",
-    "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/winrt",
-    "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.0/include",
-    "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.0/include/cccl"
-  ],
   "C_Cpp.default.compileCommands": "${workspaceFolder}/build/msvc-release/compile_commands.json",
   "files.associations": {
     "*.cu": "cpp"
