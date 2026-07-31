@@ -28,6 +28,9 @@
 *.mod
 *.smod
 
+.agents/
+skills-lock.json
+
 # Compiled Static libraries
 *.lai
 *.la
