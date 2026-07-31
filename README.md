@@ -72,8 +72,8 @@ fujin-cli run tests\models\mnist-8.onnx
 ctest --test-dir build\msvc-release --output-on-failure
 ```
 
-**Esperado:** 6/7 testes passam. O teste `test_mnist_end_to_end` falha com
-exceção limpa — é uma limitação conhecida, não um crash.
+**Esperado:** 7/7 testes passam, incluindo o `test_mnist_end_to_end` (executa o
+`mnist-8.onnx` de ponta a ponta no backend CPU).
 
 > **Sobre o ONNX Runtime:** a aplicação (lib + CLI) não usa ONNX Runtime. Ele só é
 > necessário para o teste de comparação `CompareWithONNXRuntime`, que é **opcional**

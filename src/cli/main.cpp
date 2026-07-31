@@ -33,8 +33,8 @@ int run_model(const std::string& path) {
     fujin::Executor exec(g, backend);
     exec.prepare();
 
-    for (auto& t : g.tensors()) {
-        t->fill(0.0f);
+    for (auto* in : g.inputs()) {
+        in->fill(0.0f);
     }
 
     try {
@@ -53,21 +53,23 @@ int run_model(const std::string& path) {
         }
         std::cout << "]\n";
 
-        int64_t n = out->numel();
-        float* data = out->data<float>();
-        std::cout << "  top-5: ";
-        std::vector<std::pair<float, int64_t>> scored;
-        for (int64_t i = 0; i < n; ++i) {
-            scored.push_back({data[i], i});
+        {
+            int64_t n = out->numel();
+            float* data = out->data<float>();
+            std::cout << "  top-5: ";
+            std::vector<std::pair<float, int64_t>> scored;
+            for (int64_t i = 0; i < n; ++i) {
+                scored.push_back({data[i], i});
+            }
+            std::sort(scored.begin(), scored.end(), [](auto& a, auto& b) {
+                return a.first > b.first;
+            });
+            for (int k = 0; k < std::min(5, (int)scored.size()); ++k) {
+                if (k > 0) std::cout << ", ";
+                std::cout << scored[k].second << ":" << scored[k].first;
+            }
+            std::cout << "\n";
         }
-        std::sort(scored.begin(), scored.end(), [](auto& a, auto& b) {
-            return a.first > b.first;
-        });
-        for (int k = 0; k < std::min(5, (int)scored.size()); ++k) {
-            if (k > 0) std::cout << ", ";
-            std::cout << scored[k].second << ":" << scored[k].first;
-        }
-        std::cout << "\n";
     }
 
     return 0;

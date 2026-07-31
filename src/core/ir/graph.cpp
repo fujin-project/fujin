@@ -98,6 +98,10 @@ void Graph::connect(Node* src, std::size_t src_idx, Node* dst, std::size_t /*dst
     }
 }
 
+void Graph::mark_input(Tensor* t) {
+    inputs_.insert(t);
+}
+
 void Graph::mark_output(Tensor* t) {
     outputs_.insert(t);
 }

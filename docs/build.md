@@ -100,6 +100,17 @@ cmake --build --preset windows-vs2022-x64 --config Release
 .\build\vs2022\Release\fujin_env_check.exe
 ```
 
+**Debugging no Visual Studio:** o preset gera a solução
+`build\vs2022\fujin.sln` (o `.sln` **não** é versionado no repositório — é
+criado ao rodar o `cmake --preset windows-vs2022-x64`). Para abrir no VS:
+
+1. Execute o preset acima (ou use o `CMake: Configure` do CMake Tools no VS Code).
+2. Abra `build\vs2022\fujin.sln` no Visual Studio.
+3. Selecione a configuração (Release/Debug) e defina breakpoints nos `.cpp`.
+4. F5 para rodar/debuggar — o MSBuild gerencia o ambiente MSVC internamente.
+
+> Os `.exe` ficam em `build\vs2022\<Config>\` (ex: `build\vs2022\Debug\src\fujin-cli.exe`).
+
 ### Presets disponíveis
 
 | Preset | Descrição |
@@ -178,8 +189,8 @@ no WSL2. Para builds específicos do WSL2:
 ctest --test-dir build\msvc-release --output-on-failure
 ```
 
-Esperado: 6/7 testes passam. O teste `test_mnist_end_to_end` falha com exceção limpa
-(`"matmul currently supports only 2D inputs"`) — é uma limitação conhecida, não um crash.
+Esperado: **7/7 testes passam**, incluindo o `test_mnist_end_to_end` (carrega e
+executa o `mnist-8.onnx` de ponta a ponta no backend CPU).
 
 Os testes de comparação com ONNX Runtime só existem quando o build foi feito com
 `-WithOnnxTests` (ou `FUJIN_ENABLE_ONNXRUNTIME_TESTS=ON`); caso contrário, o

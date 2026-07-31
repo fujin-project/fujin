@@ -95,8 +95,9 @@ cmake --build --preset windows-msvc-ninja-release
 |---|---|
 | `windows-msvc-ninja-release` | Build principal (primário) |
 | `windows-msvc-ninja-debug` | Debug (testes mais detalhados) |
-| `windows-vs2022-x64` | Fallback, funciona sem vcvars |
+| `windows-vs2022-x64` | Fallback, funciona sem vcvars; gera `build\vs2022\fujin.sln` |
 | `windows-msvc-ninja-release-with-onnx-tests` | + teste de comparação com ONNX Runtime |
+| `linux-gcc-release` / `linux-clang-release` | Linux nativo |
 | `wsl-gcc-release` / `wsl-clang-release` | Linux (validação) |
 
 ### 3.4. Opções CMake
@@ -139,9 +140,8 @@ feature `tests` do vcpkg e a primeira compilação do onnxruntime leva
 ctest --test-dir build\msvc-release --output-on-failure
 ```
 
-**Esperado:** 6/7 passam. `test_mnist_end_to_end` falha com
-`"matmul currently supports only 2D inputs"` — limitação conhecida do backend
-CPU (MatMul 2D apenas), não um crash.
+**Esperado:** 7/7 testes passam, incluindo o `test_mnist_end_to_end` (executa o
+`mnist-8.onnx` de ponta a ponta no backend CPU).
 
 ### Suites de teste
 
@@ -153,7 +153,7 @@ CPU (MatMul 2D apenas), não um crash.
 | `test_unet_integration` | Constrói e executa a UNet2D built-in |
 | `test_max_pool` | MaxPool 2D (referência) |
 | `test_onnx_import` | Importa `mnist-8.onnx` e valida o grafo |
-| `test_mnist_end_to_end` | Carrega + executa o MNIST no backend CPU (falha conhecida) |
+| `test_mnist_end_to_end` | Carrega + executa o MNIST no backend CPU |
 
 ### Testes com ONNX Runtime (opcional)
 
@@ -166,10 +166,48 @@ Adiciona o caso `CompareWithONNXRuntime` (compara saídas do Fujin vs ONNX Runti
 
 ---
 
+## 5.5. Debugging
+
+### Visual Studio (.sln)
+
+O `.sln` **não** é versionado no repositório — é gerado pelo preset
+`windows-vs2022-x64`:
+
+```powershell
+cmake --preset windows-vs2022-x64        # gera build\vs2022\fujin.sln
+```
+
+Depois abra `build\vs2022\fujin.sln` no Visual Studio, escolha a configuração
+(Debug/Release) e pressione F5. Os executáveis ficam em
+`build\vs2022\<Config>\` (ex: `build\vs2022\Debug\src\fujin-cli.exe`).
+
+### VS Code
+
+Com o CMake Tools, o `.vscode/settings.json` já aponta para o preset
+`windows-vs2022-x64` (não depende de vcvars). Selecione o target de teste
+(ex: `test_unet_integration`) na barra de status e use F5 / "Run and Debug".
+
+> Se o CMake falhar com `LNK1104: kernel32.lib`, o ambiente MSVC não está
+> carregado — use o preset `windows-vs2022-x64` (gerencia o ambiente sozinho).
+
+### Um teste específico (gtest filter)
+
+```powershell
+.\build\msvc-release\tests\test_graph.exe --gtest_filter=GraphTest.*
+```
+
+### Diagnóstico de ambiente
+
+```powershell
+.\scripts\check_env.ps1
+```
+
+---
+
 ## 6. Fluxo de trabalho recomendado
 
 1. **Diagnostique o ambiente:** `.\scripts\check_env.ps1`
-2. **Compile:** `.\scripts\build_windows.ps1` (rápido)
+2. **Compile:** `.\setup.ps1 -SkipInstall` (rápido)
 3. **Rode os testes:** `ctest --test-dir build\msvc-release --output-on-failure`
 4. **Formate:** `clang-format -i src\**\*.cpp src\**\*.h` (config em `.clang-format`)
 5. **Lint:** `clang-tidy src\**\*.cpp -p build\msvc-release` (config em `.clang-tidy`)

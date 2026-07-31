@@ -113,9 +113,8 @@ Outputs:
 ctest --test-dir build\msvc-release --output-on-failure
 ```
 
-Esperado: **6/7 testes passam**. O teste `test_mnist_end_to_end` falha com a
-exceção limpa `"matmul currently supports only 2D inputs"` — é uma limitação
-conhecida do backend CPU (MatMul 2D apenas), não um crash do programa.
+Esperado: **7/7 testes passam**, incluindo o `test_mnist_end_to_end` (executa o
+`mnist-8.onnx` de ponta a ponta no backend CPU).
 
 ---
 
@@ -134,7 +133,7 @@ conhecida do backend CPU (MatMul 2D apenas), não um crash do programa.
 
 - Entradas são preenchidas com **zeros** — ainda não há como fornecer dados reais pelo CLI.
 - Backend CPU **FP32** apenas; MatMul apenas 2D.
-- Sem suporte a broadcasting em `Add`, sem convoluções agrupadas (`groups > 1`).
+- Sem convoluções agrupadas (`groups > 1`).
 - Sem otimizações (quantização, pruning, fusion) — estão no roadmap.
 - Ops não suportadas são **ignoradas silenciosamente** durante a execução.
 

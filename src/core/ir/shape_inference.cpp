@@ -1,12 +1,45 @@
 #include "shape_inference.h"
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
 namespace fujin {
 
-static int64_t compute_conv_output(int64_t input, int64_t kernel, int64_t stride, int64_t padding, int64_t dilation) {
+int64_t compute_conv_output_size(int64_t input, int64_t kernel, int64_t stride, int64_t padding, int64_t dilation) {
     int64_t effective = dilation * (kernel - 1) + 1;
     return (input + 2 * padding - effective) / stride + 1;
+}
+
+std::optional<AutoPad> resolve_auto_pad(const std::string& mode, int64_t input, int64_t kernel, int64_t stride, int64_t dilation) {
+    if (mode != "SAME_UPPER" && mode != "SAME_LOWER") return std::nullopt;
+    int64_t effective = dilation * (kernel - 1) + 1;
+    int64_t output = (input + stride - 1) / stride;
+    int64_t total_pad = std::max<int64_t>(0, (output - 1) * stride + effective - input);
+    if (mode == "SAME_UPPER") {
+        return AutoPad{total_pad / 2, total_pad - total_pad / 2, output};
+    }
+    return AutoPad{total_pad - total_pad / 2, total_pad / 2, output};
+}
+
+std::optional<Shape> broadcast_shapes(const Shape& a, const Shape& b) {
+    Shape result;
+    std::size_t i = a.size();
+    std::size_t j = b.size();
+    while (i > 0 || j > 0) {
+        int64_t da = i > 0 ? a[--i] : 1;
+        int64_t db = j > 0 ? b[--j] : 1;
+        if (da == db) {
+            result.push_back(da);
+        } else if (da == 1) {
+            result.push_back(db);
+        } else if (db == 1) {
+            result.push_back(da);
+        } else {
+            return std::nullopt;
+        }
+    }
+    std::reverse(result.begin(), result.end());
+    return result;
 }
 
 std::optional<Shape> infer_shape_conv2d(const Shape& input, const Shape& weights, const AttrMap& attrs) {
@@ -31,8 +64,20 @@ std::optional<Shape> infer_shape_conv2d(const Shape& input, const Shape& weights
         auto d = std::get<Shape>(it->second.value);
         if (d.size() >= 2) { dH = d[0]; dW = d[1]; }
     }
-    int64_t OH = compute_conv_output(H, kH, sH, pH, dH);
-    int64_t OW = compute_conv_output(W, kW, sW, pW, dW);
+    it = attrs.find("auto_pad");
+    if (it != attrs.end() && std::holds_alternative<std::string>(it->second.value)) {
+        auto mode = std::get<std::string>(it->second.value);
+        if (auto r = resolve_auto_pad(mode, H, kH, sH, dH)) {
+            pH = r->pad_begin;
+            H = r->output;
+        }
+        if (auto r = resolve_auto_pad(mode, W, kW, sW, dW)) {
+            pW = r->pad_begin;
+            W = r->output;
+        }
+    }
+    int64_t OH = compute_conv_output_size(H, kH, sH, pH, dH);
+    int64_t OW = compute_conv_output_size(W, kW, sW, pW, dW);
     return Shape{N, C_out, OH, OW};
 }
 
@@ -69,14 +114,25 @@ std::optional<Shape> infer_shape_maxpool(const Shape& input, const AttrMap& attr
         auto d = std::get<Shape>(it->second.value);
         if (d.size() >= 2) { dH = d[0]; dW = d[1]; }
     }
-    int64_t OH = compute_conv_output(H, kH, sH, pH, dH);
-    int64_t OW = compute_conv_output(W, kW, sW, pW, dW);
+    it = attrs.find("auto_pad");
+    if (it != attrs.end() && std::holds_alternative<std::string>(it->second.value)) {
+        auto mode = std::get<std::string>(it->second.value);
+        if (auto r = resolve_auto_pad(mode, H, kH, sH, dH)) {
+            pH = r->pad_begin;
+            H = r->output;
+        }
+        if (auto r = resolve_auto_pad(mode, W, kW, sW, dW)) {
+            pW = r->pad_begin;
+            W = r->output;
+        }
+    }
+    int64_t OH = compute_conv_output_size(H, kH, sH, pH, dH);
+    int64_t OW = compute_conv_output_size(W, kW, sW, pW, dW);
     return Shape{N, C, OH, OW};
 }
 
 std::optional<Shape> infer_shape_add(const Shape& a, const Shape& b) {
-    if (a == b) return a;
-    return std::nullopt;
+    return broadcast_shapes(a, b);
 }
 
 std::optional<Shape> infer_shape_concat(const std::vector<Shape>& inputs, int64_t axis) {
@@ -191,7 +247,7 @@ std::optional<Shape> infer_shape_matmul(const Shape& a, const Shape& b) {
         if (a.back() != b[b.size() - 2]) return std::nullopt;
         Shape out = a;
         out.pop_back();
-        out.back() = b.back();
+        out.push_back(b.back());
         return out;
     }
     return std::nullopt;

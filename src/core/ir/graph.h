@@ -17,6 +17,7 @@ public:
 
     void connect(Tensor* src, Node* dst, std::size_t dst_idx);
     void connect(Node* src, std::size_t src_idx, Node* dst, std::size_t dst_idx);
+    void mark_input(Tensor* t);
     void mark_output(Tensor* t);
 
     std::vector<Node*> topological_sort() const;
@@ -26,6 +27,7 @@ public:
 
     const std::vector<std::unique_ptr<Node>>& nodes() const { return nodes_; }
     const std::vector<std::unique_ptr<Tensor>>& tensors() const { return tensors_; }
+    const std::unordered_set<Tensor*>& inputs() const { return inputs_; }
     const std::unordered_set<Tensor*>& outputs() const { return outputs_; }
 
 private:
@@ -33,6 +35,7 @@ private:
 
     std::vector<std::unique_ptr<Node>> nodes_;
     std::vector<std::unique_ptr<Tensor>> tensors_;
+    std::unordered_set<Tensor*> inputs_;
     std::unordered_set<Tensor*> outputs_;
 };
 

@@ -117,7 +117,8 @@ Todas as operações atuais assumem `float` (FP32) e layout NCHW.
 
 ## 7. Limitações Atuais
 
-- **Sem broadcasting** em `Add` (exige shapes idênticos).
+- **Broadcasting em `Add`** suportado (numpy-style; sem redução de eixos).
+- **Sem convoluções agrupadas** em `Conv2D` (`groups > 1`).
 - **Sem grouped convolutions** em `Conv2D`.
 - **Sem MatMul > 2D**.
 - **Sem execução CUDA completa** (apenas esqueleto).

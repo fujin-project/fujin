@@ -1,4 +1,5 @@
 #include "reference_ops.h"
+#include "core/ir/shape_inference.h"
 #include <cstring>
 #include <cmath>
 #include <algorithm>
@@ -29,8 +30,20 @@ void conv2d(const Tensor& input, const Tensor& weights, const Tensor* bias, Tens
         auto d = std::get<Shape>(g->second.value);
         if (d.size() >= 2) { dH = d[0]; dW = d[1]; }
     }
-    int64_t OH = (H + 2 * pH - dH * (kH - 1) - 1) / sH + 1;
-    int64_t OW = (W + 2 * pW - dW * (kW - 1) - 1) / sW + 1;
+    g = attrs.find("auto_pad");
+    if (g != attrs.end() && std::holds_alternative<std::string>(g->second.value)) {
+        auto mode = std::get<std::string>(g->second.value);
+        if (auto r = resolve_auto_pad(mode, H, kH, sH, dH)) {
+            pH = r->pad_begin;
+            H = r->output;
+        }
+        if (auto r = resolve_auto_pad(mode, W, kW, sW, dW)) {
+            pW = r->pad_begin;
+            W = r->output;
+        }
+    }
+    int64_t OH = compute_conv_output_size(H, kH, sH, pH, dH);
+    int64_t OW = compute_conv_output_size(W, kW, sW, pW, dW);
 
     output.reshape({N, C_out, OH, OW});
 
@@ -101,14 +114,47 @@ void relu(const Tensor& input, Tensor& output) {
     }
 }
 
+namespace {
+std::vector<int64_t> broadcast_strides(const Shape& tensor_shape, std::size_t out_rank) {
+    std::vector<int64_t> strides(out_rank, 0);
+    std::size_t offset = out_rank - tensor_shape.size();
+    int64_t stride = 1;
+    for (std::size_t i = tensor_shape.size(); i-- > 0;) {
+        std::size_t dim = offset + i;
+        strides[dim] = (tensor_shape[i] > 1) ? stride : 0;
+        stride *= tensor_shape[i];
+    }
+    return strides;
+}
+}
+
 void add(const Tensor& a, const Tensor& b, Tensor& output) {
-    output.reshape(a.shape());
-    int64_t n = a.numel();
+    auto out_shape = broadcast_shapes(a.shape(), b.shape());
+    if (!out_shape) {
+        throw std::invalid_argument("add: shapes are not broadcast-compatible");
+    }
+    output.reshape(*out_shape);
+    int64_t n = shape_size(*out_shape);
+
+    auto strides_a = broadcast_strides(a.shape(), out_shape->size());
+    auto strides_b = broadcast_strides(b.shape(), out_shape->size());
+
     auto* pa = a.data<float>();
     auto* pb = b.data<float>();
     auto* out = output.data<float>();
+
+    int64_t rank = static_cast<int64_t>(out_shape->size());
     for (int64_t i = 0; i < n; ++i) {
-        out[i] = pa[i] + pb[i];
+        int64_t rem = i;
+        int64_t ia = 0;
+        int64_t ib = 0;
+        for (int64_t d = rank - 1; d >= 0; --d) {
+            int64_t pos = rem % (*out_shape)[d];
+            rem /= (*out_shape)[d];
+            ia += pos * strides_a[d];
+            ib += pos * strides_b[d];
+        }
+        out[i] = pa[ia] + pb[ib];
     }
 }
 
