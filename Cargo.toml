@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fujin-core",
+    "crates/fujin-onnx",
+    "crates/fujin-gpu",
+    "crates/fujin-cli",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/fujin-org/fujin"
+
+[workspace.dependencies]
+fujin-core = { path = "crates/fujin-core" }
+fujin-onnx = { path = "crates/fujin-onnx" }
+fujin-gpu = { path = "crates/fujin-gpu" }
+half = "2.4"
+anyhow = "1.0"
+thiserror = "2.0"
+prost = "0.13"
+clap = { version = "4.5", features = ["derive"] }
+
+[profile.release]
+opt-level = 3

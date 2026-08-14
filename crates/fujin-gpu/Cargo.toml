@@ -1,0 +1,16 @@
+[package]
+name = "fujin-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+fujin-core.workspace = true
+anyhow.workspace = true
+wgpu = "30"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
+
+[dev-dependencies]
+fujin-onnx.workspace = true

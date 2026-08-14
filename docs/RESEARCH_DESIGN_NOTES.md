@@ -1,61 +1,62 @@
-# Notas de Design e Decisões de Pesquisa
+﻿# Notas de Design e DecisÃµes de Pesquisa
 
-Este documento registra as decisões arquiteturais e os trade-offs de design do Fujin. É voltado para **pesquisadores e engenheiros de ML** que querem entender o *porquê* das escolhas do projeto.
+Este documento registra as decisÃµes arquiteturais e os trade-offs de design do Fujin. Ã‰ voltado para **pesquisadores e engenheiros de ML** que querem entender o *porquÃª* das escolhas do projeto.
 
-## 1. Por que uma IR própria em vez de usar ONNX Runtime ou TVM diretamente?
+## 1. Por que uma IR prÃ³pria em vez de usar ONNX Runtime ou TVM diretamente?
 
-O Fujin adota uma **Representação Intermediária (IR) própria** (`Graph` / `Node` / `Tensor`) para:
+O Fujin adota uma **RepresentaÃ§Ã£o IntermediÃ¡ria (IR) prÃ³pria** (`Graph` / `Node` / `Tensor`) para:
 
-- **Controle total sobre passes de otimização**: cada transformação (quantização, fusão, poda) opera sobre uma estrutura de dados que conhecemos completamente, sem depender de hooks de frameworks externos.
-- **Simplicidade para pesquisa**: adicionar um novo operador ou uma nova transformação exige ~20 linhas de C++, não um plugin complexo.
+- **Controle total sobre passes de otimizaÃ§Ã£o**: cada transformaÃ§Ã£o (quantizaÃ§Ã£o, fusÃ£o, poda) opera sobre uma estrutura de dados que conhecemos completamente, sem depender de hooks de frameworks externos.
+- **Simplicidade para pesquisa**: adicionar um novo operador ou uma nova transformaÃ§Ã£o exige ~20 linhas de C++, nÃ£o um plugin complexo.
 - **Portabilidade entre backends**: a mesma IR alimenta CPU, CUDA e futuros backends (Vulkan, Metal, WebGPU).
 
-**Trade-off:** Precisamos reimplementar operadores, enquanto ONNX Runtime já os tem otimizados. A meta não é competir com ONNX Runtime em performance bruta, mas permitir investigações que seriam difíceis dentro de um framework fechado.
+**Trade-off:** Precisamos reimplementar operadores, enquanto ONNX Runtime jÃ¡ os tem otimizados. A meta nÃ£o Ã© competir com ONNX Runtime em performance bruta, mas permitir investigaÃ§Ãµes que seriam difÃ­ceis dentro de um framework fechado.
 
-## 2. Por que começar com implementações de referência em FP32 puro?
+## 2. Por que comeÃ§ar com implementaÃ§Ãµes de referÃªncia em FP32 puro?
 
-Todas as operações atuais (`conv2d`, `batch_norm`, `relu`, etc.) são implementadas em FP32 puro, sem SIMD, sem paralelismo, sem otimização alguma.
+Todas as operaÃ§Ãµes atuais (`conv2d`, `batch_norm`, `relu`, etc.) sÃ£o implementadas em FP32 puro, sem SIMD, sem paralelismo, sem otimizaÃ§Ã£o alguma.
 
-**Razão:** Estabelecer uma **linha de base de correção** antes de otimizar. Um resultado errado em AVX2 é muito mais difícil de depurar quando a implementação de referência também é complexa. Com loops explícitos em FP32:
-- Cada operação tem ~15-30 linhas, fáceis de auditar.
-- Os testes unitários comparam contra valores esperados calculados manualmente ou contra ONNX Runtime.
-- Otimizações futuras (SIMD, OpenMP, kernel fusion) serão validadas contra esta linha de base.
+**RazÃ£o:** Estabelecer uma **linha de base de correÃ§Ã£o** antes de otimizar. Um resultado errado em AVX2 Ã© muito mais difÃ­cil de depurar quando a implementaÃ§Ã£o de referÃªncia tambÃ©m Ã© complexa. Com loops explÃ­citos em FP32:
+- Cada operaÃ§Ã£o tem ~15-30 linhas, fÃ¡ceis de auditar.
+- Os testes unitÃ¡rios comparam contra valores esperados calculados manualmente ou contra ONNX Runtime.
+- OtimizaÃ§Ãµes futuras (SIMD, OpenMP, kernel fusion) serÃ£o validadas contra esta linha de base.
 
 ## 3. Por que layout NCHW em vez de NHWC?
 
-NCHW é o layout nativo do ONNX (canal primeiro). Como o Fujin prioriza a importação correta de modelos ONNX, manter NCHW evita transposições extras.
+NCHW Ã© o layout nativo do ONNX (canal primeiro). Como o Fujin prioriza a importaÃ§Ã£o correta de modelos ONNX, manter NCHW evita transposiÃ§Ãµes extras.
 
-**Implicações:**
-- CPUs vetorizam melhor NHWC (menos gather/scatter), então operaremos uma conversão futura para NHWC no backend CPU otimizado.
-- GPUs NVIDIA preferem NCHW com Tensor Cores; o layout é adequado para CUDA.
+**ImplicaÃ§Ãµes:**
+- CPUs vetorizam melhor NHWC (menos gather/scatter), entÃ£o operaremos uma conversÃ£o futura para NHWC no backend CPU otimizado.
+- GPUs NVIDIA preferem NCHW com Tensor Cores; o layout Ã© adequado para CUDA.
 
-## 4. A métrica PePR (Performance per Resource)
+## 4. A mÃ©trica PePR (Performance per Resource)
 
-A PePR é a métrica central do projeto:
+A PePR Ã© a mÃ©trica central do projeto:
 
 ```
-PePR = Acurácia / (Latência × Memória × Energia)
+PePR = AcurÃ¡cia / (LatÃªncia Ã— MemÃ³ria Ã— Energia)
 ```
 
-**Por que três denominadores?**
-- **Latência** sozinha não captura eficiência: um modelo que usa 10× mais VRAM para 5% menos latência não é desejável.
-- **Memória** (VRAM + RAM) é o gargalo primário em hardware de consumo (8 GB VRAM, 16 GB RAM).
-- **Energia** é o limitador térmico em GPUs de entrada sem resfriamento dedicado.
+**Por que trÃªs denominadores?**
+- **LatÃªncia** sozinha nÃ£o captura eficiÃªncia: um modelo que usa 10Ã— mais VRAM para 5% menos latÃªncia nÃ£o Ã© desejÃ¡vel.
+- **MemÃ³ria** (VRAM + RAM) Ã© o gargalo primÃ¡rio em hardware de consumo (8 GB VRAM, 16 GB RAM).
+- **Energia** Ã© o limitador tÃ©rmico em GPUs de entrada sem resfriamento dedicado.
 
-**Status atual:** A PePR ainda não é medida automaticamente (falta infraestrutura de profiling). Será ativada na Fase 2.
+**Status atual:** A PePR ainda nÃ£o Ã© medida automaticamente (falta infraestrutura de profiling). SerÃ¡ ativada na Fase 2.
 
-## 5. Por que C++20 sem dependências pesadas?
+## 5. Por que Rust?
 
-- **C++20** oferece `std::span`, `std::optional`, `concepts`, `std::ranges` — suficientes para uma base limpa sem Boost ou Abseil.
-- **Protobuf** é a única dependência obrigatória (para o importador ONNX).
-- **GoogleTest** é usado apenas em builds de teste.
-- **CUDA / cuBLAS** são opcionais e ativados por flag de CMake.
+- **Rust** oferece memory safety sem GC, `match` exaustivo sobre a IR, e zero
+  overhead abstractions — ideal para a engine sem dependências pesadas.
+- **prost** gera o parse do ONNX em puro Rust (sem runtime C++ de protobuf).
+- **wgpu** dá acesso cross-vendor a GPU (Vulkan/DX12/Metal) sem toolchain CUDA.
+- **CUDA / Tensor Cores** ficam como futuro opt-in (`cudarc`).
 
-Futuramente, OpenCV e Dear ImGui serão adicionados como dependências da GUI Desktop, mas o núcleo da engine continuará leve.
+Futuramente, OpenCV e Dear ImGui serÃ£o adicionados como dependÃªncias da GUI Desktop, mas o nÃºcleo da engine continuarÃ¡ leve.
 
 ## 6. O modelo de backends
 
-O `Backend` é uma interface abstrata com 3 métodos:
+O `Backend` Ã© uma interface abstrata com 3 mÃ©todos:
 
 ```cpp
 class Backend {
@@ -66,37 +67,38 @@ class Backend {
 };
 ```
 
-Cada backend (CPU, CUDA, futuro Vulkan) implementa dispatch para os `OpType` que suporta. O `Executor` itera sobre nós na ordem topológica e delega para o backend.
+Cada backend (CPU, CUDA, futuro Vulkan) implementa dispatch para os `OpType` que suporta. O `Executor` itera sobre nÃ³s na ordem topolÃ³gica e delega para o backend.
 
-**Decisão:** `execute()` recebe `const Node&`, não `Tensor*`. O backend é responsável por extrair os tensores e seus dados. Isso permite que backends com memória separada (CPU vs GPU) gerenciem as transferências internamente sem vazar detalhes para o executor.
+**DecisÃ£o:** `execute()` recebe `const Node&`, nÃ£o `Tensor*`. O backend Ã© responsÃ¡vel por extrair os tensores e seus dados. Isso permite que backends com memÃ³ria separada (CPU vs GPU) gerenciem as transferÃªncias internamente sem vazar detalhes para o executor.
 
-## 7. Ausência de suporte a broadcasting
+## 7. AusÃªncia de suporte a broadcasting
 
-Atualmente, `Add` e operações binárias exigem shapes idênticos. Isso é uma limitação deliberada para manter a Fase 1 simples. O broadcasting será adicionado quando modelos que dependem dele (como transmissão de bias em operações não-convolucionais) forem suportados.
+Atualmente, `Add` e `Mul` suportam **broadcasting numpy-style** (regras de align-trailing, sem reduÃ§Ã£o de eixos) â€” necessÃ¡rio para biases transmissÃ­veis em `[1,1]`/`[C]` dentro de modelos ONNX reais.
 
 ## 8. O gargalo atual: importador ONNX
 
-O importador ONNX é a peça mais frágil do sistema. Ele lida com:
-- Múltiplas versões de opset.
+O importador ONNX Ã© a peÃ§a mais frÃ¡gil do sistema. Ele lida com:
+- MÃºltiplas versÃµes de opset.
 - Atributos em diferentes formatos (INTS, INT, FLOAT, STRING, TENSOR).
 - Inicializadores em `raw_data` com tipos variados.
-- `auto_pad` em convoluções.
+- `auto_pad` em convoluÃ§Ãµes.
 
-A abordagem atual (operador por operador) escala mal para modelos com muitos operadores diferentes. Uma melhoria futura seria usar a API de shape inference do ONNX em vez de reimplementá-la.
+A abordagem atual (operador por operador) escala mal para modelos com muitos operadores diferentes. Uma melhoria futura seria usar a API de shape inference do ONNX em vez de reimplementÃ¡-la.
 
-## 9. Por que não usamos ONNX Runtime como backend de execução?
+## 9. Por que nÃ£o usamos ONNX Runtime como backend de execuÃ§Ã£o?
 
-A meta do Fujin é ser um **motor de pesquisa**, não apenas mais um runtime. Usar ONNX Runtime como backend de execução nos daria performance imediata, mas:
+A meta do Fujin Ã© ser um **motor de pesquisa**, nÃ£o apenas mais um runtime. Usar ONNX Runtime como backend de execuÃ§Ã£o nos daria performance imediata, mas:
 - Impediria experimentos com formatos de dados alternativos (INT4, FP8, BF16).
-- Impediria passes de otimização customizados.
+- Impediria passes de otimizaÃ§Ã£o customizados.
 - Amarraria o ritmo de desenvolvimento ao ciclo de release do ONNX Runtime.
 
-Por isso, ORT é usado **apenas como referência numérica nos testes**, não como motor de produção.
+Por isso, ORT Ã© usado **apenas como referÃªncia numÃ©rica nos testes**, nÃ£o como motor de produÃ§Ã£o.
 
 ## 10. Rascunho para artigos futuros
 
 Este documento serve de base para artigos abordando:
-- **Trade-offs entre IR própria vs. framework existente**.
-- **Metodologia de validação cruzada com ONNX Runtime**.
+- **Trade-offs entre IR prÃ³pria vs. framework existente**.
+- **Metodologia de validaÃ§Ã£o cruzada com ONNX Runtime**.
 - **Impacto do layout NCHW vs NHWC em CPUs de consumo**.
-- **A métrica PePR e sua aplicação em cenários com recursos limitados**.
+- **A mÃ©trica PePR e sua aplicaÃ§Ã£o em cenÃ¡rios com recursos limitados**.
+

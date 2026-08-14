@@ -25,10 +25,12 @@ O Fujin atualmente fornece:
 ## 2. Pré-requisitos
 
 - **Windows 10/11** (ambiente primário)
-- ~5 GB de espaço livre em disco
+- **Rust** (`rustup`): `https://rustup.rs` — ou `winget install Rustlang.Rustup`
+- ~1 GB de espaço livre em disco (excluindo o toolchain Rust)
 
-As ferramentas abaixo são instaladas automaticamente pelo script (com sua
-confirmação): MSVC Build Tools 2022, CMake ≥ 3.25, Ninja, Git e vcpkg.
+O script `setup.ps1` instala automaticamente (com sua confirmação): **rustup**
+(se ausente) e **protoc** (baixado para `tools/protoc/`, usado apenas em build
+time para gerar o parse do ONNX). Não há MSVC, CMake, Ninja ou vcpkg.
 
 ---
 
@@ -52,17 +54,17 @@ build Release, testes e instalação do `fujin-cli` no PATH.
 
 O build produz:
 
-- `build\msvc-release\src\fujin-cli.exe` — o CLI
-- `build\msvc-release\fujin_env_check.exe` — teste de ambiente
+- `target\release\fujin-cli.exe` — o CLI
+- `target\release\env_check.exe` — teste de ambiente
 
 ### 3.3. (Opcional) Instalar o CLI no PATH
 
 ```powershell
-.\scripts\install.ps1 -AddToPath
+cargo install --path crates/fujin-cli --root "$env:USERPROFILE\.cargo" --locked
 ```
 
-Isso copia o `fujin-cli.exe` + DLLs para `%LOCALAPPDATA%\fujin\bin` e adiciona
-ao PATH do usuário. A partir daí você pode usar `fujin-cli` de qualquer terminal.
+Isso instala o `fujin-cli.exe` em `~\.cargo\bin` (adicione ao PATH se
+necessário). A partir daí você pode usar `fujin-cli` de qualquer terminal.
 
 ---
 
@@ -74,7 +76,14 @@ ao PATH do usuário. A partir daí você pode usar `fujin-cli` de qualquer termi
 fujin-cli --help
 # Fujin CLI v0.0.1
 # Usage:
-#   fujin-cli run <model.onnx>
+#   fujin-cli run <model.onnx> [--shape DIMS] [--fill VALUE]
+#       Execute an ONNX model end-to-end on the CPU backend.
+#       --shape DIMS   input tensor shape (e.g. 1,1,28,28 or 1x1x28x28)
+#       --fill VALUE   fill value for the input tensor (default 0)
+#   fujin-cli unet2d [--in-c N] [--out-c N] [--base-c N] [--height N] [--width N]
+#       Build and visualize the complete built-in UNet2D graph.
+#       Defaults: --in-c 3 --out-c 2 --base-c 64 --height 256 --width 256
+#   fujin-cli --help
 ```
 
 ### 4.2. Executar um modelo ONNX
@@ -87,8 +96,9 @@ O comando `run`:
 
 1. Carrega o modelo `.onnx` (parse protobuf → IR do Fujin).
 2. Valida o grafo (detecção de ciclos).
-3. Preenche os tensores de entrada com **zeros** (não há ainda suporte a
-   alimentar dados de entrada pelo CLI).
+3. Parametriza o tensor de entrada — opcional:
+   - `--shape DIMS` redefine o shape do input (ex.: `1,1,28,28` ou `1x1x28x28`).
+   - `--fill VALUE` preenche o input com um valor constante (padrão: `0`).
 4. Executa no backend CPU.
 5. Imprime os shapes de saída e o top-5 (para saídas de classificação):
 
@@ -98,7 +108,37 @@ Outputs:
   top-5: 3:0.8, 7:0.1, 1:0.05, 9:0.02, 2:0.01
 ```
 
-### 4.3. Código de saída
+Exemplo com entrada parametrizada (shape explícito + preenchimento `0.5`):
+
+```powershell
+fujin-cli run tests\models\mnist-8.onnx --shape 1,1,28,28 --fill 0.5
+```
+
+### 4.3. Visualizar a UNet2D built-in
+
+O comando `unet2d` constrói o grafo UNet2D completo (encoder → bottleneck →
+decoder com skip connections via `Concat`) e imprime cada operação com os
+shapes de entrada e saída — útil para inspecionar a arquitetura sem executar:
+
+```powershell
+fujin-cli unet2d --base-c 8 --height 128 --width 128
+```
+
+```text
+UNet2D graph (in_c=3, out_c=2, base_c=8, 128x128)
+  nodes: 52  tensors: 145
+  inputs:
+    [1,3,128,128]
+  graph:
+    0: Conv2D ([1,3,128,128], [8,3,3,3], [8]) -> ([1,8,128,128])
+    1: BatchNorm ([1,8,128,128], [8], [8], [8], [8]) -> ([1,8,128,128])
+    ...
+    51: Conv2D ([1,8,128,128], [2,8,1,1], [2]) -> ([1,2,128,128])
+  outputs:
+    [1,2,128,128]
+```
+
+### 4.4. Código de saída
 
 | Código | Significado |
 |---|---|
@@ -110,11 +150,13 @@ Outputs:
 ## 5. Testando a instalação
 
 ```powershell
-ctest --test-dir build\msvc-release --output-on-failure
+cargo test
 ```
 
-Esperado: **7/7 testes passam**, incluindo o `test_mnist_end_to_end` (executa o
-`mnist-8.onnx` de ponta a ponta no backend CPU).
+Esperado: **28 testes / 15 suítes passam**, incluindo o `execute_mnist_end_to_end`
+(executa o `mnist-8.onnx` de ponta a ponta no backend CPU, validado contra ground
+truth do ONNX Runtime) e o `gpu_matches_cpu_on_mnist` (backend GPU wgpu; pulado
+se não houver adaptador).
 
 ---
 
@@ -122,20 +164,21 @@ Esperado: **7/7 testes passam**, incluindo o `test_mnist_end_to_end` (executa o
 
 | Problema | Solução |
 |---|---|
-| `cl` / MSVC não encontrado | Rode `.\setup.ps1` (instala e carrega o ambiente MSVC automaticamente). |
-| `VCPKG_ROOT` não definido | O `setup.ps1` instala e define o vcpkg. Para instalação manual, veja `docs/build.md`. |
-| Build demora muito | O build padrão é rápido (segundos). Demora longa só acontece com `-WithOnnxTests` (compila o ONNX Runtime, 30-60 min na 1ª vez). |
+| `cargo` não encontrado | Rode `.\setup.ps1` (instala o rustup automaticamente). |
+| Erro `Could not find protoc` no build | Rode `.\setup.ps1` (baixa o protoc para `tools/protoc/`) ou instale `protobuf-compiler` no Linux. |
+| Primeiro build demora | O 1º build compila as dependências (inclui wgpu). Os seguintes são rápidos (segundos). |
 | `fujin-cli` não roda após instalar | Feche e reabra o terminal (PATH foi alterado). |
+| `--backend gpu` falha | Sem GPU/adaptador disponível; use o backend CPU (padrão). |
 
 ---
 
 ## 7. Limitações atuais
 
-- Entradas são preenchidas com **zeros** — ainda não há como fornecer dados reais pelo CLI.
+- Entrada do CLI parametrizável por **shape** (`--shape`) e **valor constante** (`--fill`); ainda não há suporte a carregar imagens/arquivos reais.
 - Backend CPU **FP32** apenas; MatMul apenas 2D.
 - Sem convoluções agrupadas (`groups > 1`).
 - Sem otimizações (quantização, pruning, fusion) — estão no roadmap.
-- Ops não suportadas são **ignoradas silenciosamente** durante a execução.
+- Ops não suportadas pelo backend geram **erro explícito** na execução (a partir da v0.0.1, nenhuma op é ignorada silenciosamente).
 
 ---
 

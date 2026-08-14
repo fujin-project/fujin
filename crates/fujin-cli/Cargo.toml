@@ -1,0 +1,22 @@
+[package]
+name = "fujin-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+default-run = "fujin-cli"
+
+[dependencies]
+fujin-core.workspace = true
+fujin-onnx.workspace = true
+fujin-gpu.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+
+[[bin]]
+name = "fujin-cli"
+path = "src/main.rs"
+
+[[bin]]
+name = "env_check"
+path = "src/bin/env_check.rs"

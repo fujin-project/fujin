@@ -1,38 +1,38 @@
-# Fujin — Guia Prático das Features Atuais
+﻿# Fujin â€” Guia PrÃ¡tico das Features Atuais
 
-Este documento exemplifica **passo a passo** as funcionalidades já implementadas na engine Fujin. Ele é destinado a quem quer entender a API atual e começar a construir/executar grafos sem precisar mergulhar diretamente nos headers.
+Este documento exemplifica **passo a passo** as funcionalidades jÃ¡ implementadas na engine Fujin. Ele Ã© destinado a quem quer entender a API atual e comeÃ§ar a construir/executar grafos sem precisar mergulhar diretamente nos headers.
 
-> **Status do documento:** reflete a implementação até a Fase 0/Fase 1 (IR completa, operações de referência, backend CPU funcional, importador ONNX, UNet2D built-in e CUDA em estágio inicial).
+> **Status do documento:** reflete a implementaÃ§Ã£o atÃ© a Fase 0/Fase 1 (IR completa, operaÃ§Ãµes de referÃªncia, backend CPU funcional, importador ONNX, UNet2D built-in e CUDA em estÃ¡gio inicial).
 
 ---
 
-## 1. Visão Geral da Arquitetura
+## 1. VisÃ£o Geral da Arquitetura
 
-O Fujin trabalha com uma **Representação Intermediária (IR)** baseada em grafos:
+O Fujin trabalha com uma **RepresentaÃ§Ã£o IntermediÃ¡ria (IR)** baseada em grafos:
 
 ```text
-Modelo (ONNX / Código / Arquitetura)
-                │
-                ▼
+Modelo (ONNX / CÃ³digo / Arquitetura)
+                â”‚
+                â–¼
         IR do Fujin
-        ├── Tensor  (dados N-D)
-        ├── Node    (operação)
-        └── Graph   (DAG = nós + arestas)
-                │
-                ▼
+        â”œâ”€â”€ Tensor  (dados N-D)
+        â”œâ”€â”€ Node    (operaÃ§Ã£o)
+        â””â”€â”€ Graph   (DAG = nÃ³s + arestas)
+                â”‚
+                â–¼
         Optimization Passes (futuro)
-                │
-                ▼
-        Backend de Execução
-        ├── CPU (referência funcional)
-        └── CUDA (em construção)
+                â”‚
+                â–¼
+        Backend de ExecuÃ§Ã£o
+        â”œâ”€â”€ CPU (referÃªncia funcional)
+        â””â”€â”€ CUDA (em construÃ§Ã£o)
 ```
 
 ---
 
 ## 2. Trabalhando com `Tensor`
 
-`Tensor` é o container N-dimensional de dados. Suporta `FP32`, `FP16`, `INT8`, `UINT8` e layouts `NCHW`, `NHWC`, `NCDHW`, `NDHWC`, `GENERIC`.
+`Tensor` Ã© o container N-dimensional de dados. Suporta `FP32`, `FP16`, `INT8`, `UINT8` e layouts `NCHW`, `NHWC`, `NCDHW`, `NDHWC`, `GENERIC`.
 
 ### 2.1 Criar e inspecionar um tensor
 
@@ -63,9 +63,9 @@ for (int64_t i = 0; i < t.numel(); ++i) {
 }
 ```
 
-### 2.3 Alinhamento de memória
+### 2.3 Alinhamento de memÃ³ria
 
-Todo tensor é alocado alinhado a **32 bytes** para facilitar vetorização AVX2:
+Todo tensor Ã© alocado alinhado a **32 bytes** para facilitar vetorizaÃ§Ã£o AVX2:
 
 ```cpp
 Tensor t({100});
@@ -79,8 +79,8 @@ assert(addr % 32 == 0);
 Tensor a({2, 3});
 a.fill(1.0f);
 
-Tensor b = a;          // cópia profunda
-Tensor c = std::move(a); // movimentação (a fica vazio)
+Tensor b = a;          // cÃ³pia profunda
+Tensor c = std::move(a); // movimentaÃ§Ã£o (a fica vazio)
 ```
 
 ### 2.5 Reshape
@@ -90,7 +90,7 @@ Tensor t({1, 3, 4, 4});  // 48 elementos
 t.reshape({1, 48});      // agora 2-D
 ```
 
-### 2.6 Impressão
+### 2.6 ImpressÃ£o
 
 ```cpp
 Tensor t({1, 3, 64, 64});
@@ -102,9 +102,9 @@ std::cout << t.to_string();
 
 ## 3. Trabalhando com `Node`
 
-`Node` representa uma operação no grafo. Cada nó possui um `OpType`, atributos (`AttrMap`) e listas de tensores de entrada, saída e pesos.
+`Node` representa uma operaÃ§Ã£o no grafo. Cada nÃ³ possui um `OpType`, atributos (`AttrMap`) e listas de tensores de entrada, saÃ­da e pesos.
 
-### 3.1 Criar um nó simples
+### 3.1 Criar um nÃ³ simples
 
 ```cpp
 #include "core/ir/node.h"
@@ -135,7 +135,7 @@ relu.add_input(&input);
 relu.add_output(&output);
 ```
 
-### 3.4 Tipos de operação suportados
+### 3.4 Tipos de operaÃ§Ã£o suportados
 
 ```cpp
 enum class OpType : uint8_t {
@@ -149,7 +149,7 @@ enum class OpType : uint8_t {
 
 ## 4. Construindo um `Graph`
 
-`Graph` é o DAG que encapsula `Node`s e `Tensor`s. Oferece validação, ordenação topológica e eliminação de código morto.
+`Graph` Ã© o DAG que encapsula `Node`s e `Tensor`s. Oferece validaÃ§Ã£o, ordenaÃ§Ã£o topolÃ³gica e eliminaÃ§Ã£o de cÃ³digo morto.
 
 ### 4.1 Montar um grafo manualmente
 
@@ -163,7 +163,7 @@ Tensor* a = g.add_tensor({1, 4});
 Tensor* b = g.add_tensor({4, 1});
 Tensor* c = g.add_tensor({1, 1});
 
-// Nós
+// NÃ³s
 Node* n1 = g.add_node(OpType::Input);
 n1->add_output(a);
 
@@ -182,14 +182,14 @@ g.mark_output(c);
 
 ```cpp
 bool ok = g.validate();                 // detecta ciclos
-auto sorted = g.topological_sort();     // ordem de execução
+auto sorted = g.topological_sort();     // ordem de execuÃ§Ã£o
 
 for (Node* n : sorted) {
     std::cout << op_type_name(n->op_type()) << "\n";
 }
 ```
 
-### 4.3 Detecção de ciclo
+### 4.3 DetecÃ§Ã£o de ciclo
 
 ```cpp
 Graph g;
@@ -209,15 +209,15 @@ assert(!g.validate());                   // false
 
 ```cpp
 Graph g;
-// ... constrói o grafo ...
-g.dead_code_elimination();  // remove nós cujas saídas não alimentam outputs
+// ... constrÃ³i o grafo ...
+g.dead_code_elimination();  // remove nÃ³s cujas saÃ­das nÃ£o alimentam outputs
 ```
 
 ---
 
-## 5. Inferência de Formas (`shape_inference`)
+## 5. InferÃªncia de Formas (`shape_inference`)
 
-O Fujin oferece funções utilitárias para calcular o shape de saída de operações comuns antes de executá-las.
+O Fujin oferece funÃ§Ãµes utilitÃ¡rias para calcular o shape de saÃ­da de operaÃ§Ãµes comuns antes de executÃ¡-las.
 
 ```cpp
 #include "core/ir/shape_inference.h"
@@ -236,7 +236,7 @@ if (out) {
 }
 ```
 
-Funções disponíveis:
+FunÃ§Ãµes disponÃ­veis:
 
 ```cpp
 infer_shape_conv2d(input, weights, attrs);
@@ -253,9 +253,9 @@ infer_shape_linear(input, out_features);
 
 ---
 
-## 6. Operações de Referência (`core/ops/reference`)
+## 6. OperaÃ§Ãµes de ReferÃªncia (`core/ops/reference`)
 
-As operações de referência são implementações **corretas e didáticas** (não otimizadas) usadas pelo backend CPU.
+As operaÃ§Ãµes de referÃªncia sÃ£o implementaÃ§Ãµes **corretas e didÃ¡ticas** (nÃ£o otimizadas) usadas pelo backend CPU.
 
 ### 6.1 Conv2D
 
@@ -339,7 +339,7 @@ attrs["ceil_mode"] = Attr{false};
 reference::max_pool_2d(input, output, attrs);
 ```
 
-### 6.7 Outras operações
+### 6.7 Outras operaÃ§Ãµes
 
 ```cpp
 Tensor input({1, 3, 8, 8}), out;
@@ -356,9 +356,9 @@ reference::linear(lin_in, lin_w, nullptr, lin_out); // {1, 5}
 
 ## 7. Backend CPU (`CPUBackend`)
 
-O backend CPU é o executável principal no estado atual. Ele mapeia cada `OpType` para a implementação de referência correspondente.
+O backend CPU Ã© o executÃ¡vel principal no estado atual. Ele mapeia cada `OpType` para a implementaÃ§Ã£o de referÃªncia correspondente.
 
-### 7.1 Executar um nó
+### 7.1 Executar um nÃ³
 
 ```cpp
 #include "core/backend/cpu_backend.h"
@@ -373,29 +373,29 @@ if (backend.supports(relu)) {
 }
 ```
 
-Operações suportadas pela CPU:
+OperaÃ§Ãµes suportadas pela CPU:
 
 ```text
-Relu, Add, MaxPool, Conv2D, BatchNorm, Concat,
-ConvTranspose2D, GlobalAvgPool, Flatten, Linear
+Relu, Add, Mul, MaxPool, Conv2D, BatchNorm, Concat,
+ConvTranspose2D, GlobalAvgPool, Flatten, Linear, Reshape, MatMul
 ```
 
 ---
 
 ## 8. Executor (`Executor`)
 
-O `Executor` orquestra a execução do grafo completo: valida, ordena topologicamente e despacha cada nó para o backend.
+O `Executor` orquestra a execuÃ§Ã£o do grafo completo: valida, ordena topologicamente e despacha cada nÃ³ para o backend.
 
 ```cpp
 #include "core/executor/executor.h"
 #include "core/backend/cpu_backend.h"
 
-Graph g = /* grafo construído */;
+Graph g = /* grafo construÃ­do */;
 CPUBackend backend;
 
 Executor exec(g, backend);
 exec.prepare();  // valida o grafo
-exec.run();      // executa nó por nó na ordem topológica
+exec.run();      // executa nÃ³ por nÃ³ na ordem topolÃ³gica
 ```
 
 ### 8.1 Exemplo completo: duas camadas
@@ -448,7 +448,7 @@ float* out = relu1->data<float>();
 
 ## 9. Arquiteturas Built-in (`core/architectures`)
 
-O Fujin já inclui uma fábrica de arquiteturas conhecidas através do `ArchitectureRegistry`.
+O Fujin jÃ¡ inclui uma fÃ¡brica de arquiteturas conhecidas atravÃ©s do `ArchitectureRegistry`.
 
 ### 9.1 UNet2D
 
@@ -467,9 +467,9 @@ auto* out = *g.outputs().begin();
 // out->shape() == {1, 2, 256, 256}
 ```
 
-A UNet2D construída possui:
+A UNet2D construÃ­da possui:
 
-- Encoder com 3 estágios de conv_block (Conv2D + BatchNorm + ReLU) + MaxPool
+- Encoder com 3 estÃ¡gios de conv_block (Conv2D + BatchNorm + ReLU) + MaxPool
 - Bottleneck
 - Decoder com ConvTranspose2D, Concat e conv_blocks
 - Conv 1x1 final
@@ -493,9 +493,9 @@ for (const auto& name : reg.available()) {
 
 ---
 
-## 10. Importação de Modelos ONNX
+## 10. ImportaÃ§Ã£o de Modelos ONNX
 
-O Fujin pode carregar modelos ONNX para a sua IR. No momento o importador converte os operadores mais comuns de visão computacional.
+O Fujin pode carregar modelos ONNX para a sua IR. No momento o importador converte os operadores mais comuns de visÃ£o computacional.
 
 ```cpp
 #include "core/interop/onnx/onnx_importer.h"
@@ -509,7 +509,7 @@ if (g.validate()) {
 }
 ```
 
-### Mapeamento ONNX → Fujin
+### Mapeamento ONNX â†’ Fujin
 
 | ONNX | Fujin |
 |---|---|
@@ -525,71 +525,77 @@ if (g.validate()) {
 | `BatchNormalization` | `OpType::BatchNorm` |
 | `ConvTranspose` | `OpType::ConvTranspose2D` |
 
-Atributos do ONNX são renomeados para a convenção Fujin (`kernel_shape` → `kernel`, `pads` → `padding`, `dilations` → `dilation`).
+Atributos do ONNX sÃ£o renomeados para a convenÃ§Ã£o Fujin (`kernel_shape` â†’ `kernel`, `pads` â†’ `padding`, `dilations` â†’ `dilation`).
 
 ---
 
-## 11. CUDA Backend (status inicial)
+## 11. Backend GPU (wgpu)
 
-O `CUDABackend` existe como esqueleto para execução em GPU. Ele cria `cudaStream_t` e `cublasHandle_t`, mas **ainda não executa operações completas** — as funções de kernel estão declaradas e serão implementadas nas próximas iterações.
+O `GpuBackend` (crate `fujin-gpu`) cria um device wgpu e executa operaÃ§Ãµes com
+compute shaders WGSL: **`Relu`, `Add` (com broadcast), `MaxPool2D`, `Conv2D`,
+`MatMul` e `Reshape`** (FP32, naive â€” um thread por saÃ­da). Tensores sÃ£o migrados
+para a GPU automaticamente (mapeamento device â†” host com copy-back por nodo).
+Sem toolchain CUDA: usa Vulkan/DX12/Metal via wgpu.
 
-```cpp
-#include "core/backend/cuda_backend.h"
+**ValidaÃ§Ã£o:** o teste `gpu_matches_cpu_on_mnist` executa o `mnist-8.onnx` no GPU
+e compara com o backend CPU (tolerÃ¢ncia 1e-4). Ã‰ pulado quando nÃ£o hÃ¡ adaptador.
 
-CUDABackend cuda;
-std::cout << cuda.name();  // "CUDA"
+```rust
+use fujin_gpu::GpuBackend;
 
-if (cuda.supports(some_relu_node)) {
-    // execução CUDA ainda em desenvolvimento
-}
+let gpu = GpuBackend::new()?;   // Err se nÃ£o houver adaptador
+// Executor::new(&mut graph, gpu).run()
 ```
+
+CUDA / Tensor Cores (FP16/INT8 via `cudarc`) fica como futuro opt-in.
 
 ---
 
 ## 12. Build e Testes
 
-### 12.1 Build rápido no Windows
+### 12.1 Build rÃ¡pido no Windows
 
 ```powershell
-.\scripts\build_windows.ps1
-.\build\msvc-release\fujin_env_check.exe
+cargo build --release
+.\target\release\env_check.exe
 ```
 
 ### 12.2 Rodar testes
 
 ```powershell
-ctest --test-dir build\msvc-release --output-on-failure
+cargo test
 ```
 
-Testes existentes:
+Testes existentes (28/15 suÃ­tes):
 
-| Teste | O que valida |
+| SuÃ­te | O que valida |
 |---|---|
-| `test_tensor` | Criação, fill, cópia, alinhamento |
-| `test_node` | Criação, atributos, conexões |
-| `test_graph` | Validação, ordenação topológica, detecção de ciclo |
-| `test_unet_integration` | Construção e execução da UNet2D |
+| `test_tensor` | CriaÃ§Ã£o, fill, reshape |
+| `test_graph` | ValidaÃ§Ã£o, ordenaÃ§Ã£o topolÃ³gica, detecÃ§Ã£o de ciclo |
+| `test_unet` | ConstruÃ§Ã£o e execuÃ§Ã£o da UNet2D + registry |
 | `test_max_pool` | MaxPool2D com e sem padding |
-| `test_onnx_import` | Carregamento do modelo MNIST ONNX |
+| `test_reference_ops` | Ops + shape inference (auto_pad, pads assimÃ©tricos, output_padding, Reshape -1/0, broadcast) |
+| `test_mnist` (fujin-onnx) | Carregamento e execuÃ§Ã£o do MNIST ONNX (golden vs ORT) |
+| `test_gpu` (fujin-gpu) | Backend GPU wgpu vs CPU (pulado sem adaptador) |
 
 ---
 
-## 13. Próximos Passos no Roadmap
+## 13. PrÃ³ximos Passos no Roadmap
 
-As features a seguir estão planejadas e ainda **não implementadas**:
+As features a seguir estÃ£o planejadas e ainda **nÃ£o implementadas**:
 
 - **Optimization Passes:** `QuantizationPass`, `PruningPass`, `FusionPass`, `WinogradPass`
-- **CLI avançado:** `fujin optimize`, `fujin benchmark`
+- **CLI avanÃ§ado:** `fujin optimize`, `fujin benchmark`
 - **GUI Desktop:** Dear ImGui + OpenCV
-- **Bindings Python:** pybind11
-- **Backends adicionais:** execução CUDA completa, ONNX Runtime, TVM
+- **Bindings Python:** PyO3/maturin
+- **Backends adicionais:** execuÃ§Ã£o CUDA completa, ONNX Runtime, TVM
 - **Arquiteturas:** ResNet, Vision Transformer (ViT), Swin
 
 ---
 
 ## 14. Reshape
 
-`OpType::Reshape` muda a forma de um tensor sem alterar os dados subjacentes. Suporta as convenções ONNX de dimensões `0` (manter do input) e `-1` (inferir).
+`OpType::Reshape` muda a forma de um tensor sem alterar os dados subjacentes. Suporta as convenÃ§Ãµes ONNX de dimensÃµes `0` (manter do input) e `-1` (inferir).
 
 ```cpp
 #include "core/ops/reference/reference_ops.h"
@@ -608,7 +614,7 @@ reference::reshape(input, output, attrs);
 
 ## 15. MatMul
 
-Multiplicação de matrizes 2D. Equivalente a `C = A @ B` (sem transposição de pesos).
+MultiplicaÃ§Ã£o de matrizes 2D. Equivalente a `C = A @ B` (sem transposiÃ§Ã£o de pesos).
 
 ```cpp
 Tensor a({1, 256});
@@ -623,25 +629,25 @@ reference::matmul(a, b, output);
 
 ## 16. CLI (`fujin-cli`)
 
-Interface de linha de comando mínima para carregar e executar modelos ONNX.
+Interface de linha de comando mÃ­nima para carregar e executar modelos ONNX.
 
 ```powershell
 .\build\msvc-release\fujin-cli.exe run tests\models\mnist-8.onnx
 ```
 
-Saída: shape do tensor de saída e top-5 valores.
+SaÃ­da: shape do tensor de saÃ­da e top-5 valores.
 
 ---
 
-## 17. Teste de Integração MNIST
+## 17. Teste de IntegraÃ§Ã£o MNIST
 
-O teste `test_mnist_end_to_end` carrega `mnist-8.onnx`, executa com `CPUBackend`, e compara os logits com o ONNX Runtime usando tolerância combinada:
+O teste `test_mnist_end_to_end` carrega `mnist-8.onnx`, executa com `CPUBackend`, e compara os logits com o ONNX Runtime usando tolerÃ¢ncia combinada:
 
 ```
-|fujin[i] - ort[i]| ≤ 1e-5 + 1e-4 × |ort[i]|
+|fujin[i] - ort[i]| â‰¤ 1e-5 + 1e-4 Ã— |ort[i]|
 ```
 
-Se o ONNX Runtime não estiver disponível no ambiente, o teste de comparação é pulado (GTEST_SKIP). A validação de carregamento e execução sempre ocorre.
+Se o ONNX Runtime nÃ£o estiver disponÃ­vel no ambiente, o teste de comparaÃ§Ã£o Ã© pulado (GTEST_SKIP). A validaÃ§Ã£o de carregamento e execuÃ§Ã£o sempre ocorre.
 
 ---
 
@@ -649,19 +655,20 @@ Se o ONNX Runtime não estiver disponível no ambiente, o teste de comparação 
 
 | Componente | Status | Como usar |
 |---|---|---|
-| IR (`Tensor`/`Node`/`Graph`) | ✅ Funcional | `core/ir/*` |
-| Shape inference | ✅ Funcional (+ `Reshape`, `MatMul`) | `core/ir/shape_inference.h` |
-| Reference ops | ✅ Funcional (+ `reshape`, `matmul`) | `core/ops/reference/*` |
-| Backend CPU | ✅ Funcional (+ `Reshape`, `MatMul`) | `CPUBackend` |
-| Executor | ✅ Funcional | `Executor::prepare()` + `run()` |
-| Arquiteturas built-in | ✅ UNet2D | `build_unet2d()` / `ArchitectureRegistry` |
-| Importador ONNX | ✅ Funcional (+ `Reshape`, `auto_pad`, string attrs) | `ONNXImporter::load()` |
-| Backend CUDA | ⚠️ Esqueleto | `CUDABackend` |
-| CLI | ✅ `fujin-cli run` | `fujin-cli run <modelo.onnx>` |
-| Teste integração MNIST | ✅ Comparativo com ONNX Runtime | `test_mnist_end_to_end` |
-| Optimization passes | ⏳ Futuro | `core/passes/*` |
-| GUI Desktop / Python | ⏳ Futuro | `app/`, `bindings/` |
+| IR (`Tensor`/`Node`/`Graph`) | âœ… Funcional | `core/ir/*` |
+| Shape inference | âœ… Funcional (+ `Reshape`, `MatMul`, `Mul`, `auto_pad`, pads `[t,l,b,r]`, `output_padding`) | `crates/fujin-core/src/shape_inference.rs` |
+| Reference ops | âœ… Funcional (+ `reshape` com -1/0, `mul`, `conv_transpose2d` com `output_padding`, `ceil_mode`) | `core/ops/reference/*` |
+| Backend CPU | âœ… Funcional (12 ops, incluindo `Mul`) | `CPUBackend` |
+| Executor | âœ… Funcional (falha explÃ­cita em op nÃ£o-suportada) | `Executor::prepare()` + `run()` |
+| Arquiteturas built-in | âœ… UNet2D (resoluÃ§Ã£o parametrizada, input marcado) | `build_unet2d()` / `ArchitectureRegistry` |
+| Importador ONNX | âœ… Funcional (+ `Reshape`, `auto_pad`, string attrs) | `ONNXImporter::load()` |
+| Backend CUDA | âš ï¸ Kernels `Relu`/`Add`/`MaxPool2D`/`Conv2D` implementados; validaÃ§Ã£o em GPU pendente | `CUDABackend` |
+| CLI | âœ… `fujin-cli run` | `fujin-cli run <modelo.onnx>` |
+| Teste integraÃ§Ã£o MNIST | âœ… Comparativo com ONNX Runtime | `test_mnist_end_to_end` |
+| Optimization passes | â³ Futuro | `core/passes/*` |
+| GUI Desktop / Python | â³ Futuro | `app/`, `bindings/` |
 
 ---
 
-*Documento mantido pela equipe Fujin. Atualize este guia sempre que novas features forem adicionadas à engine.*
+*Documento mantido pela equipe Fujin. Atualize este guia sempre que novas features forem adicionadas Ã  engine.*
+

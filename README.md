@@ -7,8 +7,8 @@
 > An Open Source Research & Execution Engine for Efficient Computer Vision on Consumer Hardware
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Core](https://img.shields.io/badge/Core-C%2B%2B20-blue.svg)]()
-[![Python](https://img.shields.io/badge/Python-3.10%2B-green.svg)]()
+[![Core](https://img.shields.io/badge/Core-Rust-blue.svg)]()
+[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-blue.svg)]()
 [![Status](https://img.shields.io/badge/Status-Early%20Development-orange.svg)]()
 
 ---
@@ -29,7 +29,7 @@ Na mitologia japonesa, **Fujin** é o deus dos ventos — simbolizando a velocid
 |---|---|---|
 | [📖 Guia do Usuário](docs/USER_GUIDE.md) | Usuário final | Instalar, usar o `fujin-cli`, executar modelos ONNX |
 | [🔧 Guia do Desenvolvedor](docs/DEVELOPER_GUIDE.md) | Desenvolvedor | Build, testes, estrutura do código, onde mexer |
-| [🏗️ Build detalhado](docs/build.md) | Desenvolvedor | Presets, CUDA, WSL, dependências, formatação |
+| [🏗️ Build detalhado](docs/build.md) | Desenvolvedor | Build cargo, GPU (wgpu), CI, formatação |
 
 ---
 
@@ -43,17 +43,24 @@ Na mitologia japonesa, **Fujin** é o deus dos ventos — simbolizando a velocid
 
 Isso faz tudo, em ordem:
 
-1. Instala os pré-requisitos (MSVC Build Tools, CMake, Ninja, Git, vcpkg — com sua confirmação)
-2. Compila o Fujin (Release)
-3. Roda os testes
-4. Instala o `fujin-cli` no PATH
+1. Instala os pré-requisitos (rustup e protoc — com sua confirmação)
+2. Compila o Fujin (Release) via `cargo build --release`
+3. Roda os testes via `cargo test`
+4. Instala o `fujin-cli` em `~\.cargo\bin`
 
 ### 2. Verificar
 
 ```powershell
 fujin-cli --help
 fujin-cli run tests\models\mnist-8.onnx
+fujin-cli run tests\models\mnist-8.onnx --shape 1,1,28,28 --fill 0.5
+fujin-cli run tests\models\mnist-8.onnx --backend gpu
+fujin-cli unet2d --base-c 8 --height 128 --width 128
 ```
+
+> `run` executa um modelo ONNX (backend CPU por padrão; `--backend gpu` usa o
+> backend wgpu com compute shaders); `unet2d` visualiza o grafo UNet2D built-in
+> completo (operação por operação, com shapes).
 
 ### Opções do setup
 
@@ -64,21 +71,23 @@ fujin-cli run tests\models\mnist-8.onnx
 | `.\setup.ps1 -SkipTests` | Pula os testes |
 | `.\setup.ps1 -SkipPrereqs` | Não instala ferramentas (usa as existentes) |
 | `.\setup.ps1 -Debug` | Build Debug |
-| `.\setup.ps1 -WithOnnxTests` | Habilita testes de comparação com ONNX Runtime (1º build lento) |
 
 ### Testes
 
 ```powershell
-ctest --test-dir build\msvc-release --output-on-failure
+cargo test
 ```
 
-**Esperado:** 7/7 testes passam, incluindo o `test_mnist_end_to_end` (executa o
-`mnist-8.onnx` de ponta a ponta no backend CPU).
+**Esperado:** todas as suítes passam, incluindo o `execute_mnist_end_to_end`
+(executa o `mnist-8.onnx` de ponta a ponta no backend CPU e valida os 10 outputs
+contra ground truth do ONNX Runtime, tolerância 1e-4), o `gpu_matches_cpu_on_mnist`
+(backend GPU wgpu vs CPU, mesmo mnist — pulado se não houver adaptador) e as
+regressões de shapes (`auto_pad` SAME, pads assimétricos, `output_padding`,
+`Reshape` com `-1` e `Mul` com broadcasting).
 
-> **Sobre o ONNX Runtime:** a aplicação (lib + CLI) não usa ONNX Runtime. Ele só é
-> necessário para o teste de comparação `CompareWithONNXRuntime`, que é **opcional**
-> e compilado apenas com `.\setup.ps1 -WithOnnxTests`
-> (primeiro build demora — compila o runtime do source).
+> **Sobre o ONNX Runtime:** a aplicação (lib + CLI) não usa ONNX Runtime. O
+> ground truth numérico do teste de mnist foi capturado com ORT apenas na fase
+> de validação da migração.
 
 ---
 
@@ -90,8 +99,8 @@ ctest --test-dir build\msvc-release --output-on-failure
 ./setup.sh
 ```
 
-Equivalente ao Windows: instala pré-requisitos (via apt/dnf/pacman), clona o
-vcpkg, compila, roda testes e instala o `fujin-cli` em `~/.local/bin`.
+Equivalente ao Windows: instala pré-requisitos (rustup + protobuf-compiler via
+apt/dnf/pacman), compila, roda testes e instala o `fujin-cli` em `~/.cargo/bin`.
 
 | Comando | O que faz |
 |---|---|
@@ -99,41 +108,15 @@ vcpkg, compila, roda testes e instala o `fujin-cli` em `~/.local/bin`.
 | `./setup.sh --skip-install` | Build sem instalar |
 | `./setup.sh --skip-tests` | Pula os testes |
 | `./setup.sh --skip-prereqs` | Não instala pacotes do sistema |
-| `./setup.sh --clang` | Usa Clang em vez de GCC |
 
 ---
 
 ## Build detalhado
 
 Veja o [Guia do Desenvolvedor](docs/DEVELOPER_GUIDE.md) e [`docs/build.md`](docs/build.md):
-- Build passo a passo
-- Presets disponíveis (MSVC + Ninja, VS Generator, WSL)
-- Testes, formatação e lint
-- CUDA opcional
-- VS Code setup
-
----
-
-## Instalação manual (sem auto-instalação)
-
-Se preferir instalar as ferramentas manualmente:
-
-```powershell
-# 1. MSVC Build Tools 2022 (requer admin)
-winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-
-# 2. CMake, Ninja, Git
-winget install Kitware.CMake Ninja-build.Ninja Git.Git
-
-# 3. vcpkg
-git clone https://github.com/microsoft/vcpkg.git "$env:LOCALAPPDATA\vcpkg"
-& "$env:LOCALAPPDATA\vcpkg\bootstrap-vcpkg.bat"
-
-# 4. Definir VCPKG_ROOT
-$env:VCPKG_ROOT = "$env:LOCALAPPDATA\vcpkg"
-# Opcional: permanente
-[Environment]::SetEnvironmentVariable('VCPKG_ROOT', $env:VCPKG_ROOT, 'User')
-```
+- Build passo a passo (`cargo build`/`cargo test`/`cargo clippy`/`cargo fmt`)
+- Estrutura do workspace (crates), CI no GitHub Actions
+- Protoc (necessário para gerar o parse do ONNX via `prost`)
 
 ---
 
@@ -142,6 +125,43 @@ $env:VCPKG_ROOT = "$env:LOCALAPPDATA\vcpkg"
 1. **Acessibilidade Real de Hardware:** O Fujin é projetado e validado especificamente para rodar bem em hardware de consumo (CPUs populares, GPUs de entrada/intermediárias).
 2. **Pesquisa Rastreável e Reprodutível:** Toda otimização é acompanhada de benchmarks transparentes analisando a métrica **PePR** (*Performance per Resource* — VRAM, RAM, FLOPs, Latência vs. Acurácia).
 3. **Representação Intermediária Própria (IR):** Modelos não são tratados como código engessado, mas sim como Grafos Computacionais genéricos operados por passes de otimização compostos e reutilizáveis.
+
+---
+
+## Valor Entregue Hoje vs. Roteiro Futuro
+
+> Princípio editorial do repositório: o README documenta **somente o que está
+> implementado e testado hoje**, e separa explicitamente o que é promessa futura.
+
+### ✅ Entregue hoje (v0.0.1)
+
+| Capacidade | O que significa na prática |
+|---|---|
+| IR próprio (`Graph` / `Node` / `Tensor`) | Grafo acíclico, ordenação topológica, shape inference e eliminação de código morto |
+| Import ONNX | `fujin-cli run model.onnx` executa um modelo ONNX real (validado com `mnist-8.onnx`) |
+| 16 operações FP32 em CPU | `Relu, Add, Mul, MaxPool, Conv2D, ConvTranspose2D, BatchNorm, Concat, GlobalAvgPool, Flatten, Linear, Reshape, MatMul` (+ `Input, Constant, Unknown`) |
+| Shapes fiéis ao ONNX | `auto_pad` (SAME_UPPER/SAME_LOWER), `pads` assimétricos `[t,l,b,r]`, `dilations`, `output_padding`, `Reshape` com `-1`/`0`, `ceil_mode` de MaxPool |
+| Mul com broadcasting | Multiplicação element-wise numpy-style (presente no `mnist-8.onnx`) |
+| CLI | `fujin-cli run <model.onnx>` (input parametrizável via `--shape`/`--fill`) e `fujin-cli unet2d` (visualização do grafo UNet2D completo) |
+| UNet2D built-in | `build_unet2d(in, out, base, height, width)` com resolução parametrizada e input marcado no grafo |
+| Execução segura | Nodo não-suportado pelo backend agora **falha com erro explícito** (nunca mais resultado errado silencioso) |
+| Testes | **28 testes passando** (`cargo test`, 15 suítes), incluindo regressões criadas para cada bug corrigido e ground truth numérico validado contra ONNX Runtime (tolerância 1e-4) |
+| Toolchain Rust | Workspace cargo (`fujin-core`, `fujin-onnx`, `fujin-gpu`, `fujin-cli`); sem vcpkg/CMake/MSVC; deps via crates.io + `Cargo.lock`; import ONNX via `prost` (sem runtime C++) |
+| Backend GPU (wgpu) | `fujin-cli run --backend gpu` executa `Relu, Add, MaxPool, Conv2D, MatMul, Reshape` em compute shaders WGSL (Vulkan/DX12/Metal); outputs validados contra o backend CPU (tolerância 1e-4) |
+
+### 🔜 Prometido no roteiro (ainda não implementado)
+
+| Roteiro | Status |
+|---|---|
+| SIMD AVX2 no backend CPU | Não iniciado |
+| Quantização INT8/FP16, pruning, fusão de operadores, Winograd | Não iniciado (Fase 2 do `docs/ROADMAP.md`) |
+| CUDA FP16 / Tensor Cores (cudarc) | Não iniciado (opt-in futuro; base atual é wgpu, cross-vendor) |
+| ViT / atenção, Conv3D, MatMul > 2D, convoluções com `groups>1` | Não iniciado |
+| Benchmarks PePR públicos | Não iniciado |
+| GUI Desktop, bindings Python (PyO3) | Não iniciado |
+
+**Limitações atuais conhecidas:** backend CPU é FP32-only e NCHW; `MatMul` 2D;
+`GlobalAvgPool`/`Flatten` assumem rank 4; dims dinâmicas de `ValueInfoProto` viram `1`.
 
 ---
 
