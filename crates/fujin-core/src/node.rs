@@ -9,16 +9,28 @@ pub enum OpType {
     Add,
     Mul,
     Relu,
+    Sigmoid,
+    Erf,
+    Gelu,
+    Softmax,
+    LayerNorm,
     MatMul,
+    Transpose,
+    Split,
     Reshape,
     MaxPool,
     Conv2D,
+    Conv3D,
     BatchNorm,
     Concat,
     ConvTranspose2D,
     GlobalAvgPool,
     Flatten,
     Linear,
+    QuantizeLinear,
+    DequantizeLinear,
+    FusedConvRelu,
+    WinogradConv2D,
     Unknown,
 }
 
@@ -30,16 +42,28 @@ impl OpType {
             OpType::Add => "Add",
             OpType::Mul => "Mul",
             OpType::Relu => "Relu",
+            OpType::Sigmoid => "Sigmoid",
+            OpType::Erf => "Erf",
+            OpType::Gelu => "Gelu",
+            OpType::Softmax => "Softmax",
+            OpType::LayerNorm => "LayerNorm",
             OpType::MatMul => "MatMul",
+            OpType::Transpose => "Transpose",
+            OpType::Split => "Split",
             OpType::Reshape => "Reshape",
             OpType::MaxPool => "MaxPool",
             OpType::Conv2D => "Conv2D",
+            OpType::Conv3D => "Conv3D",
             OpType::BatchNorm => "BatchNorm",
             OpType::Concat => "Concat",
             OpType::ConvTranspose2D => "ConvTranspose2D",
             OpType::GlobalAvgPool => "GlobalAvgPool",
             OpType::Flatten => "Flatten",
             OpType::Linear => "Linear",
+            OpType::QuantizeLinear => "QuantizeLinear",
+            OpType::DequantizeLinear => "DequantizeLinear",
+            OpType::FusedConvRelu => "FusedConvRelu",
+            OpType::WinogradConv2D => "WinogradConv2D",
             OpType::Unknown => "Unknown",
         }
     }
@@ -111,5 +135,37 @@ impl Node {
 
     pub fn add_weight(&mut self, t: TensorId) {
         self.weights.push(t);
+    }
+
+    pub fn set_op(&mut self, op: OpType) {
+        self.op = op;
+    }
+
+    pub fn set_attrs(&mut self, attrs: AttrMap) {
+        self.attrs = attrs;
+    }
+
+    pub fn set_input(&mut self, index: usize, t: TensorId) {
+        self.inputs[index] = t;
+    }
+
+    pub fn set_outputs(&mut self, outs: Vec<TensorId>) {
+        self.outputs = outs;
+    }
+
+    pub(crate) fn set_id(&mut self, id: usize) {
+        self.id = id;
+    }
+
+    pub(crate) fn inputs_mut(&mut self) -> &mut Vec<TensorId> {
+        &mut self.inputs
+    }
+
+    pub(crate) fn outputs_mut(&mut self) -> &mut Vec<TensorId> {
+        &mut self.outputs
+    }
+
+    pub(crate) fn weights_mut(&mut self) -> &mut Vec<TensorId> {
+        &mut self.weights
     }
 }

@@ -17,6 +17,10 @@ pub struct Tensor {
     layout: MemoryLayout,
     numel: i64,
     data: TensorData,
+    /// Symmetric quantization scale (max|v|/127) associated with this tensor.
+    /// Set by `QuantizeLinear` at runtime and by passes for statically
+    /// quantized weights; consumed by `DequantizeLinear`.
+    scale: Option<f32>,
 }
 
 impl Tensor {
@@ -28,6 +32,7 @@ impl Tensor {
             layout,
             numel: 0,
             data: TensorData::Fp32(Vec::new()),
+            scale: None,
         };
         t.compute_strides();
         t.allocate();
@@ -36,6 +41,10 @@ impl Tensor {
 
     pub fn fp32(shape: Shape) -> Self {
         Tensor::new(shape, DataType::FP32, MemoryLayout::NCHW)
+    }
+
+    pub fn int8(shape: Shape) -> Self {
+        Tensor::new(shape, DataType::INT8, MemoryLayout::NCHW)
     }
 
     fn compute_strides(&mut self) {
@@ -132,6 +141,28 @@ impl Tensor {
             TensorData::Fp32(buf) => Some(buf),
             _ => None,
         }
+    }
+
+    pub fn data_int8(&self) -> Option<&[i8]> {
+        match &self.data {
+            TensorData::Int8(buf) => Some(buf),
+            _ => None,
+        }
+    }
+
+    pub fn data_int8_mut(&mut self) -> Option<&mut [i8]> {
+        match &mut self.data {
+            TensorData::Int8(buf) => Some(buf),
+            _ => None,
+        }
+    }
+
+    pub fn scale(&self) -> Option<f32> {
+        self.scale
+    }
+
+    pub fn set_scale(&mut self, scale: Option<f32>) {
+        self.scale = scale;
     }
 }
 

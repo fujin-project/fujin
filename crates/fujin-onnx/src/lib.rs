@@ -3,9 +3,11 @@ use fujin_core::graph::Graph;
 use fujin_core::node::{OpType, TensorId};
 use fujin_core::shape_inference::{
     infer_shape_add, infer_shape_batch_norm, infer_shape_concat, infer_shape_conv2d,
-    infer_shape_conv_transpose2d, infer_shape_flatten, infer_shape_global_avg_pool,
-    infer_shape_linear, infer_shape_matmul, infer_shape_maxpool, infer_shape_mul, infer_shape_relu,
-    infer_shape_reshape,
+    infer_shape_conv3d, infer_shape_conv_transpose2d, infer_shape_erf, infer_shape_flatten,
+    infer_shape_gelu, infer_shape_global_avg_pool, infer_shape_layer_norm, infer_shape_linear,
+    infer_shape_matmul, infer_shape_maxpool, infer_shape_mul, infer_shape_relu,
+    infer_shape_reshape, infer_shape_sigmoid, infer_shape_softmax, infer_shape_split,
+    infer_shape_transpose,
 };
 use fujin_core::tensor::Tensor;
 use fujin_core::types::{Attr, AttrMap, DataType, MemoryLayout, Shape};
@@ -28,10 +30,17 @@ type TensorMap = HashMap<String, TensorId>;
 
 fn onnx_op_to_fujin(op: &str) -> OpType {
     match op {
-        "Relu" | "Sigmoid" => OpType::Relu,
+        "Relu" => OpType::Relu,
+        "Sigmoid" => OpType::Sigmoid,
+        "Erf" => OpType::Erf,
+        "Gelu" => OpType::Gelu,
+        "Softmax" => OpType::Softmax,
+        "LayerNormalization" => OpType::LayerNorm,
         "Add" => OpType::Add,
         "Mul" => OpType::Mul,
         "MatMul" => OpType::MatMul,
+        "Transpose" => OpType::Transpose,
+        "Split" => OpType::Split,
         "Reshape" => OpType::Reshape,
         "MaxPool" => OpType::MaxPool,
         "Conv" => OpType::Conv2D,
@@ -190,6 +199,9 @@ fn extract_attributes(node_proto: &NodeProto) -> AttrMap {
             Ok(AttributeType::Ints) if attr.ints.len() >= 2 => {
                 attrs.insert(attr.name.clone(), Attr::Ints(attr.ints.clone()));
             }
+            Ok(AttributeType::Ints) => {
+                attrs.insert(attr.name.clone(), Attr::Ints(attr.ints.clone()));
+            }
             Ok(AttributeType::Int) => {
                 attrs.insert(attr.name.clone(), Attr::Int(attr.i));
             }
@@ -248,6 +260,19 @@ fn process_nodes(graph_proto: &GraphProto, graph: &mut Graph, tensor_map: &mut T
         }
 
         let mut attrs = extract_attributes(node_proto);
+        let op_type = if op_type == OpType::Conv3D
+            || (op_type == OpType::Conv2D
+                && matches!(attrs.get("kernel"), Some(Attr::Ints(v)) if v.len() == 3))
+        {
+            OpType::Conv3D
+        } else {
+            op_type
+        };
+        if op_type == OpType::Split && node_proto.input.len() >= 2 {
+            if let Some(split) = extract_reshape_target(graph_proto, &node_proto.input[1]) {
+                attrs.insert("split".into(), Attr::Ints(split));
+            }
+        }
         if op_type == OpType::Reshape && node_proto.input.len() >= 2 {
             if let Some(target) = extract_reshape_target(graph_proto, &node_proto.input[1]) {
                 attrs.insert("shape".to_string(), Attr::Ints(target));
@@ -259,7 +284,7 @@ fn process_nodes(graph_proto: &GraphProto, graph: &mut Graph, tensor_map: &mut T
             graph.node_mut(node).set_name(node_proto.name.clone());
         }
         for (i, input_name) in node_proto.input.iter().enumerate() {
-            if op_type == OpType::Reshape && i == 1 {
+            if (op_type == OpType::Reshape || op_type == OpType::Split) && i == 1 {
                 continue;
             }
             if input_name.is_empty() {
@@ -291,8 +316,20 @@ fn infer_output_shape(op_type: OpType, inputs: &[Shape], attrs: &AttrMap) -> Opt
             }
             infer_shape_conv2d(&inputs[0], &inputs[1], attrs)
         }
+        OpType::Conv3D => {
+            if inputs.len() < 2 {
+                None
+            } else {
+                infer_shape_conv3d(&inputs[0], &inputs[1], attrs)
+            }
+        }
         OpType::BatchNorm => infer_shape_batch_norm(&first!()),
         OpType::Relu => infer_shape_relu(&first!()),
+        OpType::Sigmoid => infer_shape_sigmoid(&first!()),
+        OpType::Erf => infer_shape_erf(&first!()),
+        OpType::Gelu => infer_shape_gelu(&first!()),
+        OpType::Softmax => infer_shape_softmax(&first!()),
+        OpType::LayerNorm => infer_shape_layer_norm(&first!()),
         OpType::MaxPool => infer_shape_maxpool(&first!(), attrs),
         OpType::Add => {
             if inputs.len() < 2 {
@@ -344,6 +381,8 @@ fn infer_output_shape(op_type: OpType, inputs: &[Shape], attrs: &AttrMap) -> Opt
             }
             infer_shape_matmul(&inputs[0], &inputs[1])
         }
+        OpType::Transpose => infer_shape_transpose(&first!(), attrs),
+        OpType::Split => infer_shape_split(&first!(), 1, attrs).and_then(|v| v.into_iter().next()),
         _ => None,
     }
 }
@@ -364,10 +403,18 @@ fn apply_shape_inference(graph: &mut Graph) {
                 node.outputs().to_vec(),
             )
         };
-        if let Some(inferred) = infer_output_shape(op_type, &inputs, &attrs) {
+        if op_type == OpType::Split {
+            if let Some(shapes) = inputs
+                .first()
+                .and_then(|input| infer_shape_split(input, outputs.len(), &attrs))
+            {
+                for (output, shape) in outputs.into_iter().zip(shapes) {
+                    graph.tensor_mut(output).reshape(shape);
+                }
+            }
+        } else if let Some(inferred) = infer_output_shape(op_type, &inputs, &attrs) {
             for output in outputs {
-                let shape = inferred.clone();
-                graph.tensor_mut(output).reshape(shape);
+                graph.tensor_mut(output).reshape(inferred.clone());
             }
         }
     }

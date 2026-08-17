@@ -56,11 +56,20 @@ fujin-cli run tests\models\mnist-8.onnx
 fujin-cli run tests\models\mnist-8.onnx --shape 1,1,28,28 --fill 0.5
 fujin-cli run tests\models\mnist-8.onnx --backend gpu
 fujin-cli unet2d --base-c 8 --height 128 --width 128
+fujin-cli bench tests\models\mnist-8.onnx --runs 20
+fujin-cli optimize tests\models\mnist-8.onnx --passes prune:0.5,fuse,quantize --bench-runs 20 --report json --report-path results/mnist.json
+cargo run -p fujin-gui
 ```
 
 > `run` executa um modelo ONNX (backend CPU por padrão; `--backend gpu` usa o
 > backend wgpu com compute shaders); `unet2d` visualiza o grafo UNet2D built-in
-> completo (operação por operação, com shapes).
+> completo (operação por operação, com shapes). `bench` mede latência mediana e
+> PePR; `optimize` aplica o pipeline de passes (prune → fuse → quantize →
+> int8_kernel → winograd), valida paridade numérica por pass e reporta speedup +
+> PePR em JSON (`results/` é gitignored). `cargo run -p fujin-gui` abre a GUI
+> desktop (eframe/egui): carregar/inspecionar modelo, rodar inferência, aplicar
+> passes e fazer benchmark. A GUI permite selecionar Português (pt-BR) ou English
+> (English é o padrão); a escolha fica persistida entre sessões.
 
 ### Opções do setup
 
@@ -78,12 +87,15 @@ fujin-cli unet2d --base-c 8 --height 128 --width 128
 cargo test
 ```
 
-**Esperado:** todas as suítes passam, incluindo o `execute_mnist_end_to_end`
-(executa o `mnist-8.onnx` de ponta a ponta no backend CPU e valida os 10 outputs
-contra ground truth do ONNX Runtime, tolerância 1e-4), o `gpu_matches_cpu_on_mnist`
-(backend GPU wgpu vs CPU, mesmo mnist — pulado se não houver adaptador) e as
-regressões de shapes (`auto_pad` SAME, pads assimétricos, `output_padding`,
-`Reshape` com `-1` e `Mul` com broadcasting).
+**Esperado:** todas as suítes passam — **66 testes em 25 suítes** (`cargo test`),
+incluindo o `execute_mnist_end_to_end` (executa o `mnist-8.onnx` de ponta a ponta
+no backend CPU e valida os 10 outputs contra ground truth do ONNX Runtime,
+tolerância 1e-4), o `gpu_matches_cpu_on_mnist` (backend GPU wgpu vs CPU, mesmo
+mnist — pulado se não houver adaptador), as regressões de shapes (`auto_pad`
+SAME, pads assimétricos, `output_padding`, `Reshape` com `-1` e `Mul` com
+broadcasting) e as suítes das Fases 2 e 3 (`test_simd`, `test_quantization`,
+`test_fusion`, `test_pruning`, `test_winograd`, `test_bench` em `fujin-core`, e
+`logic_smoke` em `fujin-gui`).
 
 > **Sobre o ONNX Runtime:** a aplicação (lib + CLI) não usa ONNX Runtime. O
 > ground truth numérico do teste de mnist foi capturado com ORT apenas na fase
@@ -139,29 +151,46 @@ Veja o [Guia do Desenvolvedor](docs/DEVELOPER_GUIDE.md) e [`docs/build.md`](docs
 |---|---|
 | IR próprio (`Graph` / `Node` / `Tensor`) | Grafo acíclico, ordenação topológica, shape inference e eliminação de código morto |
 | Import ONNX | `fujin-cli run model.onnx` executa um modelo ONNX real (validado com `mnist-8.onnx`) |
-| 16 operações FP32 em CPU | `Relu, Add, Mul, MaxPool, Conv2D, ConvTranspose2D, BatchNorm, Concat, GlobalAvgPool, Flatten, Linear, Reshape, MatMul` (+ `Input, Constant, Unknown`) |
+| Operações FP32 em CPU | CNN e Transformer: `Conv2D/Conv3D`, `ConvTranspose2D`, `BatchNorm`, `Relu`, `Sigmoid`, `Erf`, `Gelu`, `Softmax`, `LayerNorm`, `Add`, `Mul`, `MatMul` batched, `Transpose`, `Split`, `Reshape`, `Concat`, pooling e classificação |
 | Shapes fiéis ao ONNX | `auto_pad` (SAME_UPPER/SAME_LOWER), `pads` assimétricos `[t,l,b,r]`, `dilations`, `output_padding`, `Reshape` com `-1`/`0`, `ceil_mode` de MaxPool |
 | Mul com broadcasting | Multiplicação element-wise numpy-style (presente no `mnist-8.onnx`) |
 | CLI | `fujin-cli run <model.onnx>` (input parametrizável via `--shape`/`--fill`) e `fujin-cli unet2d` (visualização do grafo UNet2D completo) |
 | UNet2D built-in | `build_unet2d(in, out, base, height, width)` com resolução parametrizada e input marcado no grafo |
 | Execução segura | Nodo não-suportado pelo backend agora **falha com erro explícito** (nunca mais resultado errado silencioso) |
-| Testes | **28 testes passando** (`cargo test`, 15 suítes), incluindo regressões criadas para cada bug corrigido e ground truth numérico validado contra ONNX Runtime (tolerância 1e-4) |
+| Backend GPU (wgpu) | `fujin-cli run --backend gpu` executa kernels WGSL para ops elementares, `Softmax`, `Erf`, `Gelu` e `MatMul` batched (Vulkan/DX12/Metal); outputs validados contra CPU |
 | Toolchain Rust | Workspace cargo (`fujin-core`, `fujin-onnx`, `fujin-gpu`, `fujin-cli`); sem vcpkg/CMake/MSVC; deps via crates.io + `Cargo.lock`; import ONNX via `prost` (sem runtime C++) |
-| Backend GPU (wgpu) | `fujin-cli run --backend gpu` executa `Relu, Add, MaxPool, Conv2D, MatMul, Reshape` em compute shaders WGSL (Vulkan/DX12/Metal); outputs validados contra o backend CPU (tolerância 1e-4) |
 
-### 🔜 Prometido no roteiro (ainda não implementado)
+### ✅ Entregue hoje (v0.2.0 — Fases 2, 3 e 4)
+
+| Capacidade | O que significa na prática |
+|---|---|
+| Infraestrutura de passes | `trait Pass` + `PassManager` + `run_pipeline` em `fujin-core::passes`; pipeline backend-aware |
+| IR dtype-aware | `QuantizeLinear` / `DequantizeLinear` como ops; tensores INT8 com accessors `data_int8*` e `Tensor::int8` |
+| SIMD + paralelismo CPU | `wide` (AVX2 f32x8) + `rayon` (numel > 64K) em relu/add/mul/matmul/conv2d; soma chunked-8 com paridade bit a bit com o caminho escalar |
+| Quantização PTQ dinâmica | `QuantizationPass` (pesos constantes → INT8 + Q/DQ; ativações com scale runtime, sem calibração) + `Int8KernelPass` (colapsa `Q → Conv/MatMul → DQ` em kernel i8×i8→i32) |
+| Fusão | `FusionPass` — BN fold (`w' = w·γ/√(σ²+ε)`, `b' = (b−μ)·γ/√(σ²+ε)+β`), absorção de bias-Add e ConvReLU (`FusedConvRelu`, também na GPU via WGSL) |
+| Pruning | `PruningPass` não-estruturado por magnitude (percentil, sparsity por camada) |
+| Winograd | `WinogradPass` F(2,3) (`U=G·g·Gᵀ`, `V=Bᵀ·d·B`, `Y=Aᵀ·M·A`), `WinogradConv2D` CPU-only, paridade vs conv direto tol 1e-4 |
+| ExperimentRunner / PePR | `fujin-cli bench` e `optimize` (latência mediana, peak_tensor_bytes, `pepr = accuracy/(latency·mem·energy)`, energia = TDP×latência, default 65W); relatórios JSON em `results/` |
+| GUI Desktop | `crates/fujin-gui` (eframe/egui 0.36): carregar ONNX/UNet2D, inspecionar grafo node-a-node, rodar inferência (CPU/GPU), aplicar passes com validação por pass, benchmark PePR + relatório JSON; lógica testável sem janela |
+| Transformers e modelos híbridos | Builders determinísticos `resnet18`, `vit` e `swin`; atenção representada por operações primitivas do IR, sem kernel monolítico |
+| Operações avançadas | `Conv3D`, `Conv2D groups>1`, `MatMul` batched/broadcast, `Transpose`, `Split`, `Softmax`, `LayerNorm`, `GELU`, `Erf` e `Sigmoid` correto no importer |
+| Testes | Suítes de operações, builders, GPU e documentação matemática; execute `cargo test` para a contagem atual |
+
+### 🔜 Próximos passos
 
 | Roteiro | Status |
 |---|---|
-| SIMD AVX2 no backend CPU | Não iniciado |
-| Quantização INT8/FP16, pruning, fusão de operadores, Winograd | Não iniciado (Fase 2 do `docs/ROADMAP.md`) |
 | CUDA FP16 / Tensor Cores (cudarc) | Não iniciado (opt-in futuro; base atual é wgpu, cross-vendor) |
-| ViT / atenção, Conv3D, MatMul > 2D, convoluções com `groups>1` | Não iniciado |
-| Benchmarks PePR públicos | Não iniciado |
-| GUI Desktop, bindings Python (PyO3) | Não iniciado |
+| Bindings Python (PyO3) | Não iniciado |
 
-**Limitações atuais conhecidas:** backend CPU é FP32-only e NCHW; `MatMul` 2D;
-`GlobalAvgPool`/`Flatten` assumem rank 4; dims dinâmicas de `ValueInfoProto` viram `1`.
+**Limitações atuais conhecidas:** backend CPU é FP32-only para ops base (INT8
+existe só no fluxo de quantização); grafo quantizado/winograd é **CPU-only**
+(GPU executa o grafo FP32; a Executor falha com erro explícito);
+`Conv3D`, LayerNorm, Transpose e Split são CPU-only; a GPU suporta um subconjunto
+de ops e falha explicitamente para o restante; dims dinâmicas de `ValueInfoProto`
+viram `1`. O importer ainda não cobre todos os operadores auxiliares de ONNX,
+como `Gemm`, `Gather` e `Pad`.
 
 ---
 
@@ -186,15 +215,46 @@ Entrada (ONNX / Código / Modelo)
       IR do Fujin (Graph / Node / Tensor)
              │
              ▼
-  Passes de Otimização Transversais
-  ├── Quantização (INT8 / FP16)
-  ├── Poda Estrutural (Pruning)
-  ├── Fusão de Operadores (Kernel / Graph Fusion)
-  └── Convoluções Fatoradas & Winograd
+  Passes de Otimização (fujin-core::passes)
+  ├── Pruning       (poda por magnitude)
+  ├── Fusion        (BN fold, absorção de Add, ConvReLU)
+  ├── Quantization  (PTQ dinâmica QDQ: pesos INT8 + Q/DQ)
+  ├── Int8Kernel    (colapsa Q→Conv/MatMul→DQ em kernel i8×i8→i32)
+  └── Winograd      (F(2,3), CPU)
              │
              ▼
       Backends de Execução
-  ├── CPU Backend (AVX2 / SIMD / OpenMP)
-  ├── CUDA Backend (FP16 / Tensor Cores)
-  └── Interop ONNX Runtime / TVM (Futuro)
+   ├── CPU Backend (SIMD `wide`/AVX2 + `rayon`, CNN/Transformer + kernels INT8)
+   ├── GPU Backend (wgpu compute WGSL: elementwise, pooling, conv, attention básica)
+  └── CUDA (Futuro: FP16 / Tensor Cores via cudarc)
+             │
+             ▼
+      Ferramentas de Usuário
+  ├── fujin-cli (run / unet2d / bench / optimize)
+   └── fujin-gui (GUI desktop eframe/egui)
 ```
+
+## Aprender IA com o Fujin
+
+O Fujin também é um laboratório didático. O guia [IA por dentro](docs/AI_CONCEPTS.md)
+acompanha cada ideia com uma fórmula, shapes concretos e o caminho até o código:
+
+```text
+imagem [1,3,32,32]
+  -> Conv2D: patches [1,16,4,4]
+  -> Reshape/Transpose: tokens [1,16,16]
+  -> MatMul QK^T / sqrt(d)
+  -> Softmax: probabilidades de atenção
+  -> MatMul V: mistura os tokens
+```
+
+Para explorar sem um modelo externo:
+
+```powershell
+cargo run -p fujin-cli -- optimize --arch resnet18
+cargo run -p fujin-cli -- optimize --arch vit
+cargo run -p fujin-cli -- optimize --arch swin
+```
+
+Os builders usam pesos pequenos e determinísticos de propósito: o objetivo é
+permitir estudar o grafo e os shapes, não fingir que são checkpoints treinados.

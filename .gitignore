@@ -19,3 +19,11 @@ Testing/
 .cache/
 
 PLAN_RUST.md
+PLAN.md
+
+# benchmark artifacts
+results/
+
+internal/
+
+.opencode/

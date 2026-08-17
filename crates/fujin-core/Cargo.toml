@@ -9,5 +9,9 @@ repository.workspace = true
 half.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
+wide.workspace = true
+rayon.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
+fujin-onnx.workspace = true

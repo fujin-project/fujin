@@ -1,3 +1,4 @@
+use super::activations;
 use super::backend::Backend;
 use super::max_pool::max_pool_2d;
 use super::node::Node;
@@ -47,7 +48,12 @@ impl Backend for CpuBackend {
         use super::node::OpType::*;
         matches!(
             node.op_type(),
-            Relu | Add
+            Relu | Sigmoid
+                | Erf
+                | Gelu
+                | Softmax
+                | LayerNorm
+                | Add
                 | Mul
                 | MaxPool
                 | Conv2D
@@ -59,6 +65,13 @@ impl Backend for CpuBackend {
                 | Linear
                 | Reshape
                 | MatMul
+                | Transpose
+                | Split
+                | Conv3D
+                | QuantizeLinear
+                | DequantizeLinear
+                | FusedConvRelu
+                | WinogradConv2D
         )
     }
 
@@ -74,6 +87,42 @@ impl Backend for CpuBackend {
                 let (ins, out) = partition(tensors, &is, out_id)?;
                 ops::relu(ins[0], out)
             }
+            Sigmoid => {
+                let (ins, out) = partition(tensors, &is, out_id)?;
+                activations::sigmoid(ins[0], out)
+            }
+            Erf => {
+                let (ins, out) = partition(tensors, &is, out_id)?;
+                activations::erf(ins[0], out)
+            }
+            Gelu => {
+                let approximate_tanh =
+                    matches!(attrs.get("approximate"), Some(Attr::Str(v)) if v == "tanh");
+                let (ins, out) = partition(tensors, &is, out_id)?;
+                activations::gelu(ins[0], out, approximate_tanh)
+            }
+            Softmax => {
+                let axis = match attrs.get("axis") {
+                    Some(Attr::Int(v)) => *v,
+                    _ => -1,
+                };
+                let (ins, out) = partition(tensors, &is, out_id)?;
+                activations::softmax(ins[0], out, axis)
+            }
+            LayerNorm => {
+                let epsilon = match attrs.get("epsilon").or_else(|| attrs.get("eps")) {
+                    Some(Attr::Float(v)) => *v as f32,
+                    _ => 1e-5,
+                };
+                let axis = match attrs.get("axis") {
+                    Some(Attr::Int(v)) => *v,
+                    _ => -1,
+                };
+                let (ins, out) = partition(tensors, &is, out_id)?;
+                let scale = ins.get(1).copied();
+                let bias = ins.get(2).copied();
+                activations::layer_norm(ins[0], scale, bias, out, epsilon, axis)
+            }
             Add => {
                 let (ins, out) = partition(tensors, &is, out_id)?;
                 ops::add(ins[0], ins[1], out)
@@ -86,10 +135,52 @@ impl Backend for CpuBackend {
                 let (ins, out) = partition(tensors, &is, out_id)?;
                 max_pool_2d(ins[0], out, attrs)
             }
-            Conv2D => {
+            Conv2D | FusedConvRelu => {
                 let (ins, out) = partition(tensors, &is, out_id)?;
                 let bias = if is.len() > 2 { Some(ins[2]) } else { None };
-                ops::conv2d(ins[0], ins[1], bias, out, attrs)
+                if matches!(attrs.get("quantized"), Some(Attr::Bool(true))) {
+                    let scale_w = match attrs.get("quant_scale") {
+                        Some(Attr::Float(v)) => *v as f32,
+                        _ => return Err(anyhow!("quantized Conv2D requires quant_scale attr")),
+                    };
+                    let relu = node.op_type() == FusedConvRelu
+                        || matches!(attrs.get("relu"), Some(Attr::Bool(true)));
+                    ops::conv2d_int8(ins[0], ins[1], bias, out, attrs, scale_w, relu)
+                } else if node.op_type() == FusedConvRelu {
+                    ops::conv2d_relu(ins[0], ins[1], bias, out, attrs)
+                } else {
+                    ops::conv2d(ins[0], ins[1], bias, out, attrs)
+                }
+            }
+            Conv3D => {
+                let (ins, out) = partition(tensors, &is, out_id)?;
+                let bias = if is.len() > 2 { Some(ins[2]) } else { None };
+                ops::conv3d(ins[0], ins[1], bias, out, attrs)
+            }
+            WinogradConv2D => {
+                let (ins, out) = partition(tensors, &is, out_id)?;
+                let bias = if is.len() > 2 { Some(ins[2]) } else { None };
+                let relu = matches!(attrs.get("relu"), Some(Attr::Bool(true)));
+                ops::conv2d_winograd(ins[0], ins[1], bias, out, attrs, relu)
+            }
+            QuantizeLinear => {
+                let (ins, out) = partition(tensors, &is, out_id)?;
+                ops::quantize_linear(ins[0], out)
+            }
+            DequantizeLinear => {
+                let (ins, out) = partition(tensors, &is, out_id)?;
+                let scale = match ins[0].scale() {
+                    Some(s) => s,
+                    None => match attrs.get("scale") {
+                        Some(Attr::Float(v)) => *v as f32,
+                        _ => {
+                            return Err(anyhow!(
+                            "DequantizeLinear: no scale available (tensor scale or 'scale' attr)"
+                        ))
+                        }
+                    },
+                };
+                ops::dequantize_linear(ins[0], out, scale)
             }
             BatchNorm => {
                 let (ins, out) = partition(tensors, &is, out_id)?;
@@ -129,9 +220,76 @@ impl Backend for CpuBackend {
                 let (ins, out) = partition(tensors, &is, out_id)?;
                 ops::reshape(ins[0], out, attrs)
             }
+            Transpose => {
+                let (ins, out) = partition(tensors, &is, out_id)?;
+                ops::transpose(ins[0], out, attrs)
+            }
+            Split => {
+                // Split writes to several output tensors at once, so we cannot
+                // use the single-output `partition` helper. We clone the input
+                // once and copy each contiguous slice (along `axis`) into its
+                // own output tensor, staying borrow-safe without raw pointers.
+                if is.len() != 1 || out.is_empty() {
+                    return Err(anyhow!("Split requires one input and outputs"));
+                }
+                let input = tensors[is[0]].clone();
+                let rank = input.shape().len();
+                let mut axis = match attrs.get("axis") {
+                    Some(Attr::Int(v)) => *v,
+                    _ => 0,
+                };
+                if axis < 0 {
+                    axis += rank as i64;
+                }
+                if axis < 0 || axis >= rank as i64 {
+                    return Err(anyhow!("Split: invalid axis"));
+                }
+                let axis = axis as usize;
+                let sizes = match attrs.get("split") {
+                    Some(Attr::Ints(v)) if v.len() == out.len() => v.clone(),
+                    _ if input.shape()[axis] % out.len() as i64 == 0 => {
+                        vec![input.shape()[axis] / out.len() as i64; out.len()]
+                    }
+                    _ => return Err(anyhow!("Split: missing or invalid split sizes")),
+                };
+                let inner: i64 = input.shape()[axis + 1..].iter().product();
+                let outer: i64 = input.shape()[..axis].iter().product();
+                let source = input
+                    .data_fp32()
+                    .ok_or_else(|| anyhow!("Split requires FP32 input"))?
+                    .to_vec();
+                let axis_len = input.shape()[axis];
+                let mut offset = 0;
+                for (&output_id, &size) in out.iter().zip(&sizes) {
+                    let tensor = &mut tensors[output_id];
+                    let mut shape = input.shape().clone();
+                    shape[axis] = size;
+                    tensor.reshape(shape);
+                    let dest = tensor
+                        .data_fp32_mut()
+                        .ok_or_else(|| anyhow!("Split requires FP32 outputs"))?;
+                    let block = size * inner;
+                    for outer_index in 0..outer {
+                        let src = (outer_index * axis_len * inner + offset * inner) as usize;
+                        let dst = (outer_index * block) as usize;
+                        dest[dst..dst + block as usize]
+                            .copy_from_slice(&source[src..src + block as usize]);
+                    }
+                    offset += size;
+                }
+                Ok(())
+            }
             MatMul => {
                 let (ins, out) = partition(tensors, &is, out_id)?;
-                ops::matmul(ins[0], ins[1], out)
+                if matches!(attrs.get("quantized"), Some(Attr::Bool(true))) {
+                    let scale_w = match attrs.get("quant_scale") {
+                        Some(Attr::Float(v)) => *v as f32,
+                        _ => return Err(anyhow!("quantized MatMul requires quant_scale attr")),
+                    };
+                    ops::matmul_int8(ins[0], ins[1], out, scale_w)
+                } else {
+                    ops::matmul(ins[0], ins[1], out)
+                }
             }
             _ => Err(anyhow!(
                 "CPUBackend: unsupported op {}",

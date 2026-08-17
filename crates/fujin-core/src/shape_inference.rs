@@ -24,6 +24,14 @@ pub struct Conv2DParams {
     pub auto_pad: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct Conv3DParams {
+    pub stride: [i64; 3],
+    pub padding: [i64; 6],
+    pub dilation: [i64; 3],
+    pub auto_pad: String,
+}
+
 impl Default for Conv2DParams {
     fn default() -> Self {
         Conv2DParams {
@@ -70,6 +78,36 @@ pub fn parse_conv_attrs(attrs: &AttrMap) -> Conv2DParams {
     }
     if let Some(Attr::Ints(v)) = attrs.get("output_padding") {
         read_dim_pair(v, &mut p.output_pad_bottom, &mut p.output_pad_right);
+    }
+    if let Some(Attr::Str(v)) = attrs.get("auto_pad") {
+        p.auto_pad = v.clone();
+    }
+    p
+}
+
+pub fn parse_conv3d_attrs(attrs: &AttrMap) -> Conv3DParams {
+    let mut p = Conv3DParams {
+        stride: [1; 3],
+        padding: [0; 6],
+        dilation: [1; 3],
+        auto_pad: String::new(),
+    };
+    if let Some(Attr::Ints(v)) = attrs.get("strides") {
+        for (dst, src) in p.stride.iter_mut().zip(v.iter()) {
+            *dst = *src;
+        }
+    }
+    if let Some(Attr::Ints(v)) = attrs.get("padding") {
+        if v.len() == 3 {
+            p.padding = [v[0], v[1], v[2], v[0], v[1], v[2]];
+        } else if v.len() >= 6 {
+            p.padding.copy_from_slice(&v[..6]);
+        }
+    }
+    if let Some(Attr::Ints(v)) = attrs.get("dilation") {
+        for (dst, src) in p.dilation.iter_mut().zip(v.iter()) {
+            *dst = *src;
+        }
     }
     if let Some(Attr::Str(v)) = attrs.get("auto_pad") {
         p.auto_pad = v.clone();
@@ -178,6 +216,17 @@ pub fn infer_shape_conv2d(input: &[i64], weights: &[i64], attrs: &AttrMap) -> Op
     let input_height = input[2];
     let input_width = input[3];
     let output_channels = weights[0];
+    let group = match attrs.get("group") {
+        Some(Attr::Int(v)) => *v,
+        _ => 1,
+    };
+    if group <= 0
+        || in_channels_or(input) % group != 0
+        || output_channels % group != 0
+        || weights[1] != input[1] / group
+    {
+        return None;
+    }
     let kernel_height = weights[2];
     let kernel_width = weights[3];
 
@@ -212,6 +261,45 @@ pub fn infer_shape_conv2d(input: &[i64], weights: &[i64], attrs: &AttrMap) -> Op
     ])
 }
 
+fn in_channels_or(input: &[i64]) -> i64 {
+    input.get(1).copied().unwrap_or(0)
+}
+
+/// Conv3D output shape over NCDHW input: `[N, O, OD, OH, OW]` where each
+/// spatial dim follows the conv window formula (`resolve_conv_dim`).
+pub fn infer_shape_conv3d(input: &[i64], weights: &[i64], attrs: &AttrMap) -> Option<Shape> {
+    if input.len() != 5 || weights.len() != 5 {
+        return None;
+    }
+    let group = match attrs.get("group") {
+        Some(Attr::Int(v)) => *v,
+        _ => 1,
+    };
+    if group <= 0
+        || input[1] % group != 0
+        || weights[0] % group != 0
+        || weights[1] != input[1] / group
+    {
+        return None;
+    }
+    let p = parse_conv3d_attrs(attrs);
+    let mut output = vec![input[0], weights[0]];
+    for axis in 0..3 {
+        let mut begin = p.padding[axis];
+        let mut end = p.padding[axis + 3];
+        output.push(resolve_conv_dim(
+            input[axis + 2],
+            weights[axis + 2],
+            p.stride[axis],
+            &mut begin,
+            &mut end,
+            p.dilation[axis],
+            &p.auto_pad,
+        ));
+    }
+    Some(output)
+}
+
 pub fn infer_shape_batch_norm(input: &[i64]) -> Option<Shape> {
     if input.len() < 2 {
         return None;
@@ -219,8 +307,51 @@ pub fn infer_shape_batch_norm(input: &[i64]) -> Option<Shape> {
     Some(input.to_vec())
 }
 
+/// QuantizeLinear/DequantizeLinear are shape pass-throughs.
+pub fn infer_shape_quantize_linear(input: &[i64]) -> Option<Shape> {
+    if input.is_empty() {
+        return None;
+    }
+    Some(input.to_vec())
+}
+
+pub fn infer_shape_dequantize_linear(input: &[i64]) -> Option<Shape> {
+    infer_shape_quantize_linear(input)
+}
+
+/// FusedConvRelu has the same output shape as Conv2D.
+pub fn infer_shape_fused_conv_relu(
+    input: &[i64],
+    weights: &[i64],
+    attrs: &AttrMap,
+) -> Option<Shape> {
+    infer_shape_conv2d(input, weights, attrs)
+}
+
 pub fn infer_shape_relu(input: &[i64]) -> Option<Shape> {
     Some(input.to_vec())
+}
+
+/// Sigmoid/Erf/Gelu/Softmax/LayerNorm all preserve the input shape
+/// (elementwise or per-row normalizations never change dimensions).
+pub fn infer_shape_sigmoid(input: &[i64]) -> Option<Shape> {
+    infer_shape_relu(input)
+}
+
+pub fn infer_shape_erf(input: &[i64]) -> Option<Shape> {
+    infer_shape_relu(input)
+}
+
+pub fn infer_shape_gelu(input: &[i64]) -> Option<Shape> {
+    infer_shape_relu(input)
+}
+
+pub fn infer_shape_softmax(input: &[i64]) -> Option<Shape> {
+    infer_shape_relu(input)
+}
+
+pub fn infer_shape_layer_norm(input: &[i64]) -> Option<Shape> {
+    infer_shape_relu(input)
 }
 
 pub fn infer_shape_maxpool(input: &[i64], attrs: &AttrMap) -> Option<Shape> {
@@ -413,14 +544,82 @@ pub fn infer_shape_matmul(lhs: &[i64], rhs: &[i64]) -> Option<Shape> {
         }
         return Some(vec![]);
     }
-    if lhs.len() >= 2 && rhs.len() >= 2 {
-        if lhs[lhs.len() - 1] != rhs[rhs.len() - 2] {
-            return None;
-        }
-        let mut output_shape = lhs.to_vec();
-        output_shape.pop();
-        output_shape.push(rhs[rhs.len() - 1]);
-        return Some(output_shape);
+    if lhs.is_empty() || rhs.is_empty() {
+        return None;
     }
-    None
+    let lhs_k = *lhs.last().unwrap();
+    let rhs_k = if rhs.len() == 1 {
+        rhs[0]
+    } else {
+        rhs[rhs.len() - 2]
+    };
+    if lhs_k != rhs_k {
+        return None;
+    }
+    let lhs_batch = &lhs[..lhs.len().saturating_sub(2)];
+    let rhs_batch = &rhs[..rhs.len().saturating_sub(2)];
+    let mut batch = broadcast_shapes(lhs_batch, rhs_batch)?;
+    if lhs.len() > 1 {
+        batch.push(lhs[lhs.len() - 2]);
+    }
+    if rhs.len() > 1 {
+        batch.push(rhs[rhs.len() - 1]);
+    }
+    if lhs.len() == 1 && rhs.len() == 1 {
+        return Some(vec![]);
+    }
+    Some(batch)
+}
+
+/// Transpose output shape: the input shape read in the permuted order
+/// (`perm` defaults to reversing all axes).
+pub fn infer_shape_transpose(input: &[i64], attrs: &AttrMap) -> Option<Shape> {
+    let perm = match attrs.get("perm") {
+        Some(Attr::Ints(v)) => v,
+        _ => return Some(input.iter().rev().copied().collect()),
+    };
+    if perm.len() != input.len() || perm.iter().any(|&p| p < 0 || p as usize >= input.len()) {
+        return None;
+    }
+    let mut output = Vec::with_capacity(input.len());
+    for &p in perm {
+        output.push(input[p as usize]);
+    }
+    Some(output)
+}
+
+/// Split output shapes: one shape per output, identical to the input except
+/// for `axis`, which holds the per-output size (from the `split` attribute or
+/// an even division of the input axis by the number of outputs).
+pub fn infer_shape_split(input: &[i64], outputs: usize, attrs: &AttrMap) -> Option<Vec<Shape>> {
+    let mut axis = match attrs.get("axis") {
+        Some(Attr::Int(v)) => *v,
+        _ => 0,
+    };
+    if axis < 0 {
+        axis += input.len() as i64;
+    }
+    if axis < 0 || axis >= input.len() as i64 || outputs == 0 {
+        return None;
+    }
+    let sizes = match attrs.get("split") {
+        Some(Attr::Ints(v)) if v.len() == outputs => v.clone(),
+        _ if input[axis as usize] % outputs as i64 == 0 => {
+            vec![input[axis as usize] / outputs as i64; outputs]
+        }
+        _ => return None,
+    };
+    if sizes.iter().sum::<i64>() != input[axis as usize] {
+        return None;
+    }
+    Some(
+        sizes
+            .into_iter()
+            .map(|size| {
+                let mut shape = input.to_vec();
+                shape[axis as usize] = size;
+                shape
+            })
+            .collect(),
+    )
 }

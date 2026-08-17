@@ -82,6 +82,25 @@ impl Graph {
         self.outputs.push(t);
     }
 
+    /// Replaces every graph-output entry equal to `old` with `new` (used by
+    /// passes that insert a node on the output edge, e.g. DequantizeLinear).
+    pub fn replace_graph_output(&mut self, old: TensorId, new: TensorId) {
+        for t in &mut self.outputs {
+            if *t == old {
+                *t = new;
+            }
+        }
+    }
+
+    /// Replaces every occurrence of `old` in `node`'s input list with `new`.
+    pub fn replace_input(&mut self, node: NodeId, old: TensorId, new: TensorId) {
+        for t in self.node_mut(node).inputs_mut() {
+            if *t == old {
+                *t = new;
+            }
+        }
+    }
+
     fn find_producer(&self, tensor: TensorId) -> Option<NodeId> {
         self.nodes
             .iter()
@@ -95,6 +114,93 @@ impl Graph {
             .filter(|n| n.inputs().contains(&tensor))
             .map(|n| n.id())
             .collect()
+    }
+
+    /// Returns the node that produces `tensor`, if any. A tensor without a
+    /// producer is a constant (initializer/weight) or a graph input.
+    pub fn producer_of(&self, tensor: TensorId) -> Option<NodeId> {
+        self.find_producer(tensor)
+    }
+
+    /// Returns all nodes that consume `tensor`.
+    pub fn consumers_of(&self, tensor: TensorId) -> Vec<NodeId> {
+        self.find_consumers(tensor)
+    }
+
+    /// Removes a node and reindexes the remaining nodes so ids stay dense.
+    pub fn remove_node(&mut self, id: NodeId) {
+        self.nodes.remove(id);
+        for (i, node) in self.nodes.iter_mut().enumerate() {
+            node.set_id(i);
+        }
+    }
+
+    /// Removes a tensor and reindexes every tensor reference (node inputs,
+    /// outputs, weights, graph inputs/outputs) so ids stay dense. Only call
+    /// on tensors that no node references.
+    pub fn remove_tensor(&mut self, id: TensorId) {
+        self.tensors.remove(id);
+        for node in &mut self.nodes {
+            for t in node.inputs_mut() {
+                if *t > id {
+                    *t -= 1;
+                }
+            }
+            for t in node.outputs_mut() {
+                if *t > id {
+                    *t -= 1;
+                }
+            }
+            for t in node.weights_mut() {
+                if *t > id {
+                    *t -= 1;
+                }
+            }
+        }
+        for t in &mut self.inputs {
+            if *t > id {
+                *t -= 1;
+            }
+        }
+        for t in &mut self.outputs {
+            if *t > id {
+                *t -= 1;
+            }
+        }
+    }
+
+    /// Removes tensors that are no longer referenced by any node or graph
+    /// input/output (passes leave obsolete tensors behind; this keeps
+    /// `peak_tensor_bytes` honest).
+    pub(crate) fn cleanup_dead_tensors(&mut self) {
+        let mut referenced = vec![false; self.tensors.len()];
+        for node in &self.nodes {
+            for &t in node
+                .inputs()
+                .iter()
+                .chain(node.outputs())
+                .chain(node.weights())
+            {
+                if t < referenced.len() {
+                    referenced[t] = true;
+                }
+            }
+        }
+        for &t in &self.inputs {
+            if t < referenced.len() {
+                referenced[t] = true;
+            }
+        }
+        for &t in &self.outputs {
+            if t < referenced.len() {
+                referenced[t] = true;
+            }
+        }
+        let mut dead: Vec<usize> = (0..referenced.len()).filter(|&i| !referenced[i]).collect();
+        dead.sort_unstable_by(|a, b| b.cmp(a));
+        for id in dead {
+            self.remove_tensor(id);
+        }
     }
 
     pub fn topological_sort(&self) -> Vec<NodeId> {

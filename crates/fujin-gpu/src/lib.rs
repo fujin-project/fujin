@@ -25,6 +25,73 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 "#;
 
+const ERF_SHADER: &str = r#"
+struct Params { count: u32, }
+@group(0) @binding(0) var<storage, read> input: array<f32>;
+@group(0) @binding(1) var<storage, read_write> output: array<f32>;
+@group(0) @binding(2) var<storage, read> params: Params;
+fn erf_approx(x: f32) -> f32 {
+    let sign = select(1.0, -1.0, x < 0.0);
+    let ax = abs(x);
+    let t = 1.0 / (1.0 + 0.3275911 * ax);
+    let p = (((((1.0614054 * t - 1.4531521) * t) + 1.4214138) * t
+        - 0.28449672) * t + 0.2548296) * t;
+    return sign * (1.0 - p * exp(-ax * ax));
+}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x < params.count) { output[gid.x] = erf_approx(input[gid.x]); }
+}
+"#;
+
+const GELU_SHADER: &str = r#"
+struct Params { count: u32, approximate_tanh: u32, }
+@group(0) @binding(0) var<storage, read> input: array<f32>;
+@group(0) @binding(1) var<storage, read_write> output: array<f32>;
+@group(0) @binding(2) var<storage, read> params: Params;
+fn erf_approx(x: f32) -> f32 {
+    let sign = select(1.0, -1.0, x < 0.0); let ax = abs(x);
+    let t = 1.0 / (1.0 + 0.3275911 * ax);
+    let p = (((((1.0614054 * t - 1.4531521) * t) + 1.4214138) * t
+        - 0.28449672) * t + 0.2548296) * t;
+    return sign * (1.0 - p * exp(-ax * ax));
+}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= params.count) { return; }
+    let x = input[gid.x]; var gate: f32;
+    if (params.approximate_tanh != 0u) {
+        gate = 0.5 * (1.0 + tanh(0.7978845608 * (x + 0.044715 * x * x * x)));
+    } else { gate = 0.5 * (1.0 + erf_approx(x * 0.7071067812)); }
+    output[gid.x] = x * gate;
+}
+"#;
+
+const SOFTMAX_SHADER: &str = r#"
+struct Params { outer: u32, axis: u32, inner: u32, }
+@group(0) @binding(0) var<storage, read> input: array<f32>;
+@group(0) @binding(1) var<storage, read_write> output: array<f32>;
+@group(0) @binding(2) var<storage, read> params: Params;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let row = gid.x; if (row >= params.outer * params.inner) { return; }
+    let outer_index = row / params.inner; let inner_index = row % params.inner;
+    let base = outer_index * params.axis * params.inner + inner_index;
+    var max_value = -3.402823466e+38;
+    for (var k = 0u; k < params.axis; k = k + 1u) {
+        max_value = max(max_value, input[base + k * params.inner]);
+    }
+    var sum = 0.0;
+    for (var k = 0u; k < params.axis; k = k + 1u) {
+        let value = exp(input[base + k * params.inner] - max_value);
+        output[base + k * params.inner] = value; sum = sum + value;
+    }
+    for (var k = 0u; k < params.axis; k = k + 1u) {
+        output[base + k * params.inner] = output[base + k * params.inner] / sum;
+    }
+}
+"#;
+
 const ADD_SHADER: &str = r#"
 struct Params {
     count: u32,
@@ -141,10 +208,78 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 "#;
 
+const CONV_RELU_SHADER: &str = r#"
+struct Params {
+    batch: u32, in_c: u32, in_h: u32, in_w: u32,
+    out_c: u32, k_h: u32, k_w: u32,
+    stride_h: u32, stride_w: u32, pad_top: u32, pad_left: u32,
+    dil_h: u32, dil_w: u32, out_h: u32, out_w: u32,
+    has_bias: u32,
+};
+@group(0) @binding(0) var<storage, read> input: array<f32>;
+@group(0) @binding(1) var<storage, read> weights: array<f32>;
+@group(0) @binding(2) var<storage, read> bias: array<f32>;
+@group(0) @binding(3) var<storage, read_write> output: array<f32>;
+@group(0) @binding(4) var<storage, read> params: Params;
+
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let idx = gid.x;
+    let total = params.batch * params.out_c * params.out_h * params.out_w;
+    if (idx >= total) { return; }
+    let ox = idx % params.out_w;
+    let oy = (idx / params.out_w) % params.out_h;
+    let oc = (idx / (params.out_w * params.out_h)) % params.out_c;
+    let b = idx / (params.out_w * params.out_h * params.out_c);
+    var acc = 0.0;
+    for (var ic = 0u; ic < params.in_c; ic = ic + 1u) {
+        for (var ky = 0u; ky < params.k_h; ky = ky + 1u) {
+            for (var kx = 0u; kx < params.k_w; kx = kx + 1u) {
+                let iy = i32(oy * params.stride_h + ky * params.dil_h) - i32(params.pad_top);
+                let ix = i32(ox * params.stride_w + kx * params.dil_w) - i32(params.pad_left);
+                if (iy >= 0 && iy < i32(params.in_h) && ix >= 0 && ix < i32(params.in_w)) {
+                    let in_idx = b * params.in_c * params.in_h * params.in_w
+                               + ic * params.in_h * params.in_w
+                               + u32(iy) * params.in_w + u32(ix);
+                    let w_idx = oc * params.in_c * params.k_h * params.k_w
+                              + ic * params.k_h * params.k_w
+                              + ky * params.k_w + kx;
+                    acc += input[in_idx] * weights[w_idx];
+                }
+            }
+        }
+    }
+    if (params.has_bias != 0u) {
+        acc += bias[oc];
+    }
+    output[idx] = max(acc, 0.0);
+}
+"#;
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct ReluParams {
     count: u32,
+}
+
+/// Params for the GELU kernel: element count and the approximation mode
+/// (0 = erf-based, 1 = tanh approximation), mirroring the CPU `activations::gelu`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct GeluParams {
+    count: u32,
+    approximate_tanh: u32,
+}
+
+/// Params for the Softmax kernel: the tensor is viewed as `outer × axis ×
+/// inner` (ONNX v13 flattening around `axis`); each `(outer, inner)` slice is
+/// normalized across the `axis` dimension.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct SoftmaxParams {
+    outer: u32,
+    axis: u32,
+    inner: u32,
 }
 
 #[repr(C)]
@@ -199,7 +334,7 @@ struct Conv2DParams {
 
 const MATMUL_SHADER: &str = r#"
 struct Params {
-    rows: u32, inner: u32, cols: u32,
+    batch: u32, rows: u32, inner: u32, cols: u32,
 };
 @group(0) @binding(0) var<storage, read> a: array<f32>;
 @group(0) @binding(1) var<storage, read> b: array<f32>;
@@ -209,21 +344,28 @@ struct Params {
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x;
-    let total = params.rows * params.cols;
+    let total = params.batch * params.rows * params.cols;
     if (i >= total) { return; }
     let col = i % params.cols;
-    let row = i / params.cols;
+    let matrix = i / (params.rows * params.cols);
+    let matrix_i = i % (params.rows * params.cols);
+    let row = matrix_i / params.cols;
     var acc = 0.0;
     for (var k = 0u; k < params.inner; k = k + 1u) {
-        acc += a[row * params.inner + k] * b[k * params.cols + col];
+        acc += a[matrix * params.rows * params.inner + row * params.inner + k]
+             * b[matrix * params.inner * params.cols + k * params.cols + col];
     }
     output[i] = acc;
 }
 "#;
 
+/// Params for the batched MatMul kernel: each of the `batch` matrices is
+/// `rows × inner` times `inner × cols` → `rows × cols` (one thread per
+/// output element). All matrices in the batch share the same shape.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct MatMulParams {
+    batch: u32,
     rows: u32,
     inner: u32,
     cols: u32,
@@ -231,9 +373,13 @@ struct MatMulParams {
 
 struct Kernels {
     relu: Option<wgpu::ComputePipeline>,
+    erf: Option<wgpu::ComputePipeline>,
+    gelu: Option<wgpu::ComputePipeline>,
+    softmax: Option<wgpu::ComputePipeline>,
     add: Option<wgpu::ComputePipeline>,
     maxpool: Option<wgpu::ComputePipeline>,
     conv2d: Option<wgpu::ComputePipeline>,
+    conv_relu: Option<wgpu::ComputePipeline>,
     matmul: Option<wgpu::ComputePipeline>,
 }
 
@@ -269,19 +415,32 @@ impl GpuBackend {
             queue,
             kernels: Kernels {
                 relu: None,
+                erf: None,
+                gelu: None,
+                softmax: None,
                 add: None,
                 maxpool: None,
                 conv2d: None,
+                conv_relu: None,
                 matmul: None,
             },
             buffers: HashMap::new(),
         };
         backend.kernels.relu = Some(backend.compile(RELU_SHADER, "relu", &[true, false, true]));
+        backend.kernels.erf = Some(backend.compile(ERF_SHADER, "erf", &[true, false, true]));
+        backend.kernels.gelu = Some(backend.compile(GELU_SHADER, "gelu", &[true, false, true]));
+        backend.kernels.softmax =
+            Some(backend.compile(SOFTMAX_SHADER, "softmax", &[true, false, true]));
         backend.kernels.add = Some(backend.compile(ADD_SHADER, "add", &[true, true, false, true]));
         backend.kernels.maxpool =
             Some(backend.compile(MAXPOOL_SHADER, "maxpool", &[true, false, true]));
         backend.kernels.conv2d =
             Some(backend.compile(CONV2D_SHADER, "conv2d", &[true, true, true, false, true]));
+        backend.kernels.conv_relu = Some(backend.compile(
+            CONV_RELU_SHADER,
+            "conv_relu",
+            &[true, true, true, false, true],
+        ));
         backend.kernels.matmul =
             Some(backend.compile(MATMUL_SHADER, "matmul", &[true, true, false, true]));
         Ok(backend)
@@ -448,6 +607,99 @@ impl GpuBackend {
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             })
     }
+
+    /// Shared dispatch for the Conv2D and FusedConvRelu WGSL kernels
+    /// (identical params layout; the shader differs only in the epilogue).
+    #[allow(clippy::too_many_arguments)]
+    fn dispatch_conv2d_kernel(
+        &self,
+        pipeline: &wgpu::ComputePipeline,
+        tensors: &mut [Tensor],
+        node: &Node,
+        is: &[TensorId],
+        out_id: TensorId,
+    ) -> Result<()> {
+        let input = &tensors[is[0]];
+        let weights = &tensors[is[1]];
+        let s = input.shape();
+        let w = weights.shape();
+        if s.len() != 4 || w.len() != 4 {
+            return Err(anyhow!("GpuBackend: Conv2D requires 4D input/weights"));
+        }
+        let attrs = node.attrs();
+        let p = parse_conv_attrs(attrs);
+        let mut pt = p.pad_top;
+        let mut pb = p.pad_bottom;
+        let mut pl = p.pad_left;
+        let mut pr = p.pad_right;
+        let out_h = resolve_conv_dim(
+            s[2],
+            w[2],
+            p.vertical_stride,
+            &mut pt,
+            &mut pb,
+            p.vertical_dilation,
+            &p.auto_pad,
+        );
+        let out_w = resolve_conv_dim(
+            s[3],
+            w[3],
+            p.horizontal_stride,
+            &mut pl,
+            &mut pr,
+            p.horizontal_dilation,
+            &p.auto_pad,
+        );
+        let has_bias = is.len() > 2 && tensors[is[2]].numel() > 0;
+        let params = self.uniform_buf(bytemuck::bytes_of(&Conv2DParams {
+            batch: s[0] as u32,
+            in_c: s[1] as u32,
+            in_h: s[2] as u32,
+            in_w: s[3] as u32,
+            out_c: w[0] as u32,
+            k_h: w[2] as u32,
+            k_w: w[3] as u32,
+            stride_h: p.vertical_stride as u32,
+            stride_w: p.horizontal_stride as u32,
+            pad_top: pt as u32,
+            pad_left: pl as u32,
+            dil_h: p.vertical_dilation as u32,
+            dil_w: p.horizontal_dilation as u32,
+            out_h: out_h as u32,
+            out_w: out_w as u32,
+            has_bias: has_bias as u32,
+        }));
+        let count = (s[0] * w[0] * out_h * out_w).max(1) as u32;
+        let zero_buf = self.zero_buffer();
+        let bias_buf = if has_bias {
+            self.buffers[&is[2]].as_entire_binding()
+        } else {
+            zero_buf.as_entire_binding()
+        };
+        let entries = [
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: self.buffers[&is[0]].as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: self.buffers[&is[1]].as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: bias_buf,
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: self.buffers[&out_id].as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: params.as_entire_binding(),
+            },
+        ];
+        self.dispatch(pipeline, &entries, count.div_ceil(256))
+    }
 }
 
 fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
@@ -481,12 +733,22 @@ impl Backend for GpuBackend {
     }
 
     fn supports(&self, node: &Node) -> bool {
+        // Quantized graphs run on CPU only; reject them explicitly so the
+        // Executor fails with a clear error instead of running an fp32 kernel
+        // on int8 weights.
+        if matches!(node.attrs().get("quantized"), Some(Attr::Bool(true))) {
+            return false;
+        }
         matches!(
             node.op_type(),
             OpType::Relu
+                | OpType::Erf
+                | OpType::Gelu
+                | OpType::Softmax
                 | OpType::Add
                 | OpType::MaxPool
                 | OpType::Conv2D
+                | OpType::FusedConvRelu
                 | OpType::Reshape
                 | OpType::MatMul
         )
@@ -528,6 +790,89 @@ impl Backend for GpuBackend {
                     self.kernels.relu.as_ref().unwrap(),
                     &entries,
                     count.div_ceil(256),
+                )?;
+            }
+            OpType::Erf | OpType::Gelu => {
+                let count = tensors[is[0]].numel().max(1) as u32;
+                let approximate_tanh = match node.attrs().get("approximate") {
+                    Some(Attr::Str(value)) if value == "tanh" => 1,
+                    _ => 0,
+                };
+                let params = if node.op_type() == OpType::Erf {
+                    self.uniform_buf(bytemuck::bytes_of(&ReluParams { count }))
+                } else {
+                    self.uniform_buf(bytemuck::bytes_of(&GeluParams {
+                        count,
+                        approximate_tanh,
+                    }))
+                };
+                let entries = [
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.buffers[&is[0]].as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.buffers[&out_id].as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: params.as_entire_binding(),
+                    },
+                ];
+                let pipeline = if node.op_type() == OpType::Erf {
+                    self.kernels.erf.as_ref().unwrap()
+                } else {
+                    self.kernels.gelu.as_ref().unwrap()
+                };
+                self.dispatch(pipeline, &entries, count.div_ceil(256))?;
+            }
+            OpType::Softmax => {
+                let shape = tensors[is[0]].shape();
+                if shape.is_empty() {
+                    return Err(anyhow!("GpuBackend: Softmax requires a non-empty shape"));
+                }
+                let rank = shape.len() as i64;
+                let raw_axis = match node.attrs().get("axis") {
+                    Some(Attr::Int(axis)) => *axis,
+                    _ => -1,
+                };
+                let axis = if raw_axis < 0 {
+                    raw_axis + rank
+                } else {
+                    raw_axis
+                };
+                if axis < 0 || axis >= rank {
+                    return Err(anyhow!(
+                        "GpuBackend: Softmax axis {raw_axis} is out of range"
+                    ));
+                }
+                let axis = axis as usize;
+                let outer = shape[..axis].iter().product::<i64>() as u32;
+                let inner = shape[axis + 1..].iter().product::<i64>() as u32;
+                let params = self.uniform_buf(bytemuck::bytes_of(&SoftmaxParams {
+                    outer,
+                    axis: shape[axis] as u32,
+                    inner,
+                }));
+                let entries = [
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.buffers[&is[0]].as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.buffers[&out_id].as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: params.as_entire_binding(),
+                    },
+                ];
+                self.dispatch(
+                    self.kernels.softmax.as_ref().unwrap(),
+                    &entries,
+                    (outer * inner).div_ceil(256),
                 )?;
             }
             OpType::Add => {
@@ -648,107 +993,39 @@ impl Backend for GpuBackend {
                     count.div_ceil(256),
                 )?;
             }
-            OpType::Conv2D => {
-                let input = &tensors[is[0]];
-                let weights = &tensors[is[1]];
-                let s = input.shape();
-                let w = weights.shape();
-                if s.len() != 4 || w.len() != 4 {
-                    return Err(anyhow!("GpuBackend: Conv2D requires 4D input/weights"));
-                }
-                let attrs = node.attrs();
-                let p = parse_conv_attrs(attrs);
-                let mut pt = p.pad_top;
-                let mut pb = p.pad_bottom;
-                let mut pl = p.pad_left;
-                let mut pr = p.pad_right;
-                let out_h = resolve_conv_dim(
-                    s[2],
-                    w[2],
-                    p.vertical_stride,
-                    &mut pt,
-                    &mut pb,
-                    p.vertical_dilation,
-                    &p.auto_pad,
-                );
-                let out_w = resolve_conv_dim(
-                    s[3],
-                    w[3],
-                    p.horizontal_stride,
-                    &mut pl,
-                    &mut pr,
-                    p.horizontal_dilation,
-                    &p.auto_pad,
-                );
-                let has_bias = is.len() > 2 && tensors[is[2]].numel() > 0;
-                let params = self.uniform_buf(bytemuck::bytes_of(&Conv2DParams {
-                    batch: s[0] as u32,
-                    in_c: s[1] as u32,
-                    in_h: s[2] as u32,
-                    in_w: s[3] as u32,
-                    out_c: w[0] as u32,
-                    k_h: w[2] as u32,
-                    k_w: w[3] as u32,
-                    stride_h: p.vertical_stride as u32,
-                    stride_w: p.horizontal_stride as u32,
-                    pad_top: pt as u32,
-                    pad_left: pl as u32,
-                    dil_h: p.vertical_dilation as u32,
-                    dil_w: p.horizontal_dilation as u32,
-                    out_h: out_h as u32,
-                    out_w: out_w as u32,
-                    has_bias: has_bias as u32,
-                }));
-                let count = (s[0] * w[0] * out_h * out_w).max(1) as u32;
-                let zero_buf = self.zero_buffer();
-                let bias_buf = if has_bias {
-                    self.buffers[&is[2]].as_entire_binding()
-                } else {
-                    zero_buf.as_entire_binding()
-                };
-                let entries = [
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: self.buffers[&is[0]].as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: self.buffers[&is[1]].as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: bias_buf,
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: self.buffers[&out_id].as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: params.as_entire_binding(),
-                    },
-                ];
-                self.dispatch(
-                    self.kernels.conv2d.as_ref().unwrap(),
-                    &entries,
-                    count.div_ceil(256),
-                )?;
-            }
+            OpType::Conv2D => self.dispatch_conv2d_kernel(
+                self.kernels.conv2d.as_ref().unwrap(),
+                tensors,
+                node,
+                &is,
+                out_id,
+            )?,
+            OpType::FusedConvRelu => self.dispatch_conv2d_kernel(
+                self.kernels.conv_relu.as_ref().unwrap(),
+                tensors,
+                node,
+                &is,
+                out_id,
+            )?,
             OpType::MatMul => {
                 let lhs = &tensors[is[0]];
                 let rhs = &tensors[is[1]];
                 let l = lhs.shape();
                 let r = rhs.shape();
-                if l.len() != 2 || r.len() != 2 {
-                    return Err(anyhow!("GpuBackend: matmul requires 2D inputs"));
+                if l.len() < 2 || r.len() < 2 || l[..l.len() - 2] != r[..r.len() - 2] {
+                    return Err(anyhow!(
+                        "GpuBackend: batched matmul requires matching matrix batches"
+                    ));
                 }
-                let (rows, inner, cols) = (l[0], l[1], r[1]);
+                let batch = l[..l.len() - 2].iter().product::<i64>().max(1);
+                let (rows, inner, cols) = (l[l.len() - 2], l[l.len() - 1], r[r.len() - 1]);
                 let params = self.uniform_buf(bytemuck::bytes_of(&MatMulParams {
+                    batch: batch as u32,
                     rows: rows as u32,
                     inner: inner as u32,
                     cols: cols as u32,
                 }));
-                let count = (rows * cols).max(1) as u32;
+                let count = (batch * rows * cols).max(1) as u32;
                 let entries = [
                     wgpu::BindGroupEntry {
                         binding: 0,

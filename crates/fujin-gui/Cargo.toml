@@ -1,0 +1,16 @@
+[package]
+name = "fujin-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fujin desktop GUI: inspect, run, optimize and benchmark CV pipelines (eframe/egui)"
+
+[dependencies]
+fujin-core.workspace = true
+fujin-onnx.workspace = true
+fujin-gpu.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+eframe.workspace = true

@@ -1,6 +1,7 @@
 use fujin_core::reference_ops;
 use fujin_core::shape_inference::{
-    infer_shape_conv2d, infer_shape_conv_transpose2d, infer_shape_maxpool, infer_shape_mul,
+    infer_shape_conv2d, infer_shape_conv3d, infer_shape_conv_transpose2d, infer_shape_matmul,
+    infer_shape_maxpool, infer_shape_mul, infer_shape_split, infer_shape_transpose,
 };
 use fujin_core::tensor::Tensor;
 use fujin_core::types::{Attr, AttrMap};
@@ -166,4 +167,67 @@ fn max_pool_ceil_mode_from_int64() {
 
     fujin_core::max_pool::max_pool_2d(&input, &mut output, &attrs).unwrap();
     assert_eq!(output.shape(), &[1, 1, 2, 2]);
+}
+
+#[test]
+fn transpose_and_split() {
+    let mut input = Tensor::fp32(vec![2, 3, 2]);
+    fill_seq(&mut input, 0.0);
+    let mut attrs = AttrMap::new();
+    attrs.insert("perm".into(), Attr::Ints(vec![1, 2, 0]));
+    assert_eq!(
+        infer_shape_transpose(input.shape(), &attrs),
+        Some(vec![3, 2, 2])
+    );
+    let mut transposed = Tensor::fp32(vec![1]);
+    reference_ops::transpose(&input, &mut transposed, &attrs).unwrap();
+    assert_eq!(
+        transposed.data_fp32().unwrap(),
+        &[0.0, 6.0, 1.0, 7.0, 2.0, 8.0, 3.0, 9.0, 4.0, 10.0, 5.0, 11.0]
+    );
+
+    let mut split_attrs = AttrMap::new();
+    split_attrs.insert("axis".into(), Attr::Int(1));
+    split_attrs.insert("split".into(), Attr::Ints(vec![1, 2]));
+    assert_eq!(
+        infer_shape_split(&[2, 3], 2, &split_attrs),
+        Some(vec![vec![2, 1], vec![2, 2]])
+    );
+    let mut a = Tensor::fp32(vec![1]);
+    let mut b = Tensor::fp32(vec![1]);
+    let mut outputs = [&mut a, &mut b];
+    reference_ops::split(&input, &mut outputs, 1, &[1, 2]).unwrap();
+    assert_eq!(a.shape(), &[2, 1, 2]);
+    assert_eq!(b.shape(), &[2, 2, 2]);
+}
+
+#[test]
+fn batched_matmul_and_grouped_conv_shapes() {
+    assert_eq!(
+        infer_shape_matmul(&[2, 3, 4], &[1, 4, 5]),
+        Some(vec![2, 3, 5])
+    );
+    assert_eq!(
+        infer_shape_conv2d(&[1, 4, 3, 3], &[4, 2, 1, 1], &{
+            let mut a = AttrMap::new();
+            a.insert("group".into(), Attr::Int(2));
+            a
+        }),
+        Some(vec![1, 4, 3, 3])
+    );
+    assert_eq!(
+        infer_shape_conv3d(&[1, 2, 3, 3, 3], &[4, 2, 1, 1, 1], &AttrMap::new()),
+        Some(vec![1, 4, 3, 3, 3])
+    );
+    let mut lhs = Tensor::fp32(vec![2, 2, 2]);
+    let mut rhs = Tensor::fp32(vec![1, 2, 2]);
+    fill_seq(&mut lhs, 1.0);
+    rhs.fill(1.0);
+    let mut output = Tensor::fp32(vec![1]);
+    reference_ops::matmul(&lhs, &rhs, &mut output).unwrap();
+    assert_eq!(output.shape(), &[2, 2, 2]);
+    assert_eq!(
+        output.data_fp32().unwrap(),
+        &[3.0, 3.0, 7.0, 7.0, 11.0, 11.0, 15.0, 15.0]
+    );
 }

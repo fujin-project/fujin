@@ -33,6 +33,9 @@ fn global_registry() -> &'static Mutex<Registry> {
     REGISTRY.get_or_init(|| {
         let mut reg = Registry::new();
         reg.register_builder("unet2d", super::unet2d::build_unet2d_default);
+        reg.register_builder("resnet18", super::resnet::build_resnet18_default);
+        reg.register_builder("vit", super::vit::build_vit_default);
+        reg.register_builder("swin", super::swin::build_swin_default);
         Mutex::new(reg)
     })
 }

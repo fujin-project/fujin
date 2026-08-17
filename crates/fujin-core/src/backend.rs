@@ -13,3 +13,17 @@ pub trait Backend {
     /// graph (allows backends to read inputs and write outputs).
     fn execute(&mut self, tensors: &mut [Tensor], node: &Node) -> Result<()>;
 }
+
+impl<B: Backend + ?Sized> Backend for &mut B {
+    fn name(&self) -> &'static str {
+        (**self).name()
+    }
+
+    fn supports(&self, node: &Node) -> bool {
+        (**self).supports(node)
+    }
+
+    fn execute(&mut self, tensors: &mut [Tensor], node: &Node) -> Result<()> {
+        (**self).execute(tensors, node)
+    }
+}
