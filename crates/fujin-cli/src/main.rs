@@ -16,6 +16,8 @@ use fujin_core::unet2d::build_unet2d;
 use fujin_core::{resnet::build_resnet18, swin::build_swin, vit::build_vit};
 use serde::Serialize;
 
+mod predict;
+
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
 enum BackendKind {
     Cpu,
@@ -83,6 +85,24 @@ enum Commands {
         /// Fill value for the input tensor (default 0)
         #[arg(long, default_value_t = 0.0)]
         fill: f32,
+    },
+    /// Predict the digit in an image with a preprocessed ONNX model
+    /// (decode -> 28x28 grayscale -> [0,1] -> run -> argmax)
+    Predict {
+        /// Path to the ONNX model
+        model: String,
+        /// Path to the image file (PNG/JPEG) containing the digit
+        image: String,
+        /// Execution backend (cpu | gpu)
+        #[arg(long, value_enum, default_value_t = BackendKind::Cpu)]
+        backend: BackendKind,
+        /// Invert colors (dark ink on light background) before inference.
+        /// Defaults to on; pass --invert=false for white-on-black images.
+        #[arg(long, action = clap::ArgAction::Set, default_value_t = true, num_args = 0..=1, default_missing_value = "true")]
+        invert: bool,
+        /// How many top scores to print
+        #[arg(long, default_value_t = 5)]
+        top_k: usize,
     },
     /// Run an optimization pipeline (prune -> fuse -> quantize -> int8_kernel
     /// -> winograd), validate numerical parity per pass, benchmark and report
@@ -769,6 +789,13 @@ fn main() -> Result<()> {
             tdp_watts,
             fill,
         } => bench_model(&model, backend, runs, warmup, tdp_watts, fill)?,
+        Commands::Predict {
+            model,
+            image,
+            backend,
+            invert,
+            top_k,
+        } => predict::predict_model(&model, &image, backend, invert, top_k)?,
         Commands::Optimize {
             model,
             arch,

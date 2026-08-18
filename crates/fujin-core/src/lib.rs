@@ -8,6 +8,7 @@ pub mod graph;
 pub mod max_pool;
 pub mod node;
 pub mod passes;
+pub mod preprocess;
 pub mod reference_ops;
 pub mod resnet;
 pub mod shape_inference;

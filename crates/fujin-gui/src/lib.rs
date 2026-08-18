@@ -19,11 +19,12 @@ use fujin_core::passes::pruning::PruningPass;
 use fujin_core::passes::quantization::QuantizationPass;
 use fujin_core::passes::winograd::WinogradPass;
 use fujin_core::passes::Pass;
+use fujin_core::preprocess::{decode_image_to_mnist_file, MNIST_PIXELS};
 use fujin_core::types::{Attr, DataType, Shape};
 use fujin_gpu::GpuBackend;
 pub use i18n::{FixedString, Lang, UiStrings};
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// How many output values are kept for the UI preview (kept small on purpose:
 /// a 256x256x2 tensor is 128 K floats, which is far beyond what a label can
@@ -117,6 +118,18 @@ pub struct RunResult {
     pub elapsed_ms: f64,
 }
 
+/// Result of an image prediction (`FujinApp::predict_from_image`): the argmax
+/// digit, the top-5 scores and the preprocessed 28x28 buffer (as seen by the
+/// model, after any inversion and normalization) for the UI preview.
+#[derive(Debug, Clone)]
+pub struct PredictResult {
+    pub digit: usize,
+    pub top5: Vec<(usize, f32)>,
+    pub preprocessed: Vec<f32>,
+    pub source_path: PathBuf,
+    pub invert: bool,
+}
+
 /// Per-pass tolerance validation record (mirrors the CLI `PassReport`).
 #[derive(Debug, Clone, Serialize)]
 pub struct PassReport {
@@ -158,6 +171,11 @@ pub struct FujinApp {
     pub backend: BackendKind,
     pub run_result: Option<RunResult>,
     pub dump_full: bool,
+
+    // Predict
+    /// Invert colors before inference (dark ink on light paper -> white-on-black).
+    pub invert: bool,
+    pub predict_result: Option<PredictResult>,
 
     // Optimize
     pub use_prune: bool,
@@ -204,6 +222,8 @@ impl Default for FujinApp {
             backend: BackendKind::Cpu,
             run_result: None,
             dump_full: false,
+            invert: true,
+            predict_result: None,
             use_prune: true,
             prune_ratio: 0.5,
             prune_tolerance: 0.1,
@@ -289,6 +309,7 @@ impl FujinApp {
     fn reset_model_state(&mut self) {
         self.graph = None;
         self.run_result = None;
+        self.predict_result = None;
         self.pass_results.clear();
         self.pass_labels.clear();
         self.passes_applied = false;
@@ -463,6 +484,85 @@ impl FujinApp {
                     .map_err(|e| anyhow!("{}", self.strings().execution_failed(&format!("{e:#}"))))
             }
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Predict
+    // ------------------------------------------------------------------
+
+    /// Predict the digit in an image: decode -> preprocess to the MNIST
+    /// convention (28x28 grayscale in [0,1]) -> feed the first graph input ->
+    /// run on the selected backend -> argmax + top-5. The previous model stays
+    /// loaded on failure and `last_error` is set.
+    pub fn predict_from_image(&mut self, path: &Path) -> Result<PredictResult> {
+        let Some(mut graph) = self.graph.take() else {
+            return Err(self.fail(self.strings().no_model()));
+        };
+        let outcome = self.predict_from_image_impl(&mut graph, path);
+        self.graph = Some(graph);
+        match outcome {
+            Ok(result) => {
+                self.predict_result = Some(result.clone());
+                self.last_error = None;
+                self.last_action = self.strings().predicted(&result.source_path, result.digit);
+                Ok(result)
+            }
+            Err(e) => {
+                self.last_error = Some(format!("{e:#}"));
+                Err(e)
+            }
+        }
+    }
+
+    fn predict_from_image_impl(&mut self, graph: &mut Graph, path: &Path) -> Result<PredictResult> {
+        let preprocessed = decode_image_to_mnist_file(path, self.invert).map_err(|e| {
+            anyhow!(
+                "{}",
+                self.strings()
+                    .predict_failed(&path.display().to_string(), &format!("{e:#}"))
+            )
+        })?;
+        debug_assert_eq!(preprocessed.len(), MNIST_PIXELS);
+
+        let shape = Shape::from(vec![1, 1, 28, 28]);
+        for input in graph.inputs().to_vec() {
+            let tensor = graph.tensor_mut(input);
+            tensor.reshape(shape.clone());
+            let buf = tensor
+                .data_fp32_mut()
+                .ok_or_else(|| anyhow!("{}", self.strings().input_not_fp32()))?;
+            buf.copy_from_slice(&preprocessed);
+        }
+
+        let run = match self.backend {
+            BackendKind::Cpu => {
+                let mut backend = CpuBackend::new();
+                run_graph(graph, &mut backend)?
+            }
+            BackendKind::Gpu => {
+                if self.passes_applied {
+                    return Err(anyhow!("{}", self.strings().optimized_cpu_only()));
+                }
+                if self.gpu_backend.is_none() {
+                    self.gpu_backend = Some(GpuBackend::new().map_err(|e| {
+                        anyhow!("{}", self.strings().gpu_unavailable(&format!("{e:#}")))
+                    })?);
+                }
+                run_graph(graph, self.gpu_backend.as_mut().unwrap())?
+            }
+        };
+        let out = run
+            .outputs
+            .first()
+            .ok_or_else(|| anyhow!("{}", self.strings().graph_no_outputs()))?;
+        let digit = out.top5.first().map(|(idx, _)| *idx).unwrap_or(0);
+        Ok(PredictResult {
+            digit,
+            top5: out.top5.clone(),
+            preprocessed,
+            source_path: path.to_path_buf(),
+            invert: self.invert,
+        })
     }
 
     // ------------------------------------------------------------------

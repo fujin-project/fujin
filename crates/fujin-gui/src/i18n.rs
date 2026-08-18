@@ -101,6 +101,12 @@ pub enum FixedString {
     FuseDescription,
     Tdp,
     Int8Weight,
+    Predict,
+    ImagePath,
+    Browse,
+    Invert,
+    InvertHint,
+    PredictedDigit,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -268,6 +274,22 @@ impl UiStrings {
             (Lang::Pt, Tdp) => "TDP (W):",
             (Lang::En, Int8Weight) => "int8 weight",
             (Lang::Pt, Int8Weight) => "peso int8",
+            (Lang::En, Predict) => "Predict",
+            (Lang::Pt, Predict) => "Prever",
+            (Lang::En, ImagePath) => "Image:",
+            (Lang::Pt, ImagePath) => "Imagem:",
+            (Lang::En, Browse) => "Browse…",
+            (Lang::Pt, Browse) => "Procurar…",
+            (Lang::En, Invert) => "Invert colors (dark ink on light paper)",
+            (Lang::Pt, Invert) => "Inverter cores (tinta escura em papel claro)",
+            (Lang::En, InvertHint) => {
+                "MNIST is white-on-black; photos/scans are usually the opposite."
+            }
+            (Lang::Pt, InvertHint) => {
+                "O MNIST é branco sobre preto; fotos/escaneamentos costumam ser o oposto."
+            }
+            (Lang::En, PredictedDigit) => "Predicted digit:",
+            (Lang::Pt, PredictedDigit) => "Dígito previsto:",
         }
     }
 
@@ -350,6 +372,12 @@ impl UiStrings {
             FuseDescription,
             Tdp,
             Int8Weight,
+            Predict,
+            ImagePath,
+            Browse,
+            Invert,
+            InvertHint,
+            PredictedDigit,
         ]
     }
 
@@ -373,6 +401,23 @@ impl UiStrings {
         } else {
             "Inferência concluída"
         }
+    }
+    pub fn predicted(self, path: &std::path::Path, digit: usize) -> String {
+        if self.lang == Lang::En {
+            format!("Predicted digit {} from {}", digit, path.display())
+        } else {
+            format!("Dígito {} previsto a partir de {}", digit, path.display())
+        }
+    }
+    pub fn predict_failed(self, path: &str, e: &str) -> String {
+        if self.lang == Lang::En {
+            format!("image prediction failed for {path}: {e}")
+        } else {
+            format!("a previsão da imagem falhou para {path}: {e}")
+        }
+    }
+    pub fn input_not_fp32(self) -> &'static str {
+        self.simple("input tensor is not FP32", "o tensor de entrada não é FP32")
     }
     pub fn invalid_shape(self, e: &str) -> String {
         if self.lang == Lang::En {

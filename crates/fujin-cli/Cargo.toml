@@ -22,3 +22,6 @@ path = "src/main.rs"
 [[bin]]
 name = "env_check"
 path = "src/bin/env_check.rs"
+
+[dev-dependencies]
+image.workspace = true

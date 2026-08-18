@@ -142,6 +142,51 @@ fn fixture_is_found_by_walking_up() {
     assert!(path.exists());
 }
 
+/// Locate the committed 56x56 "7" image fixture inside this crate's tests dir.
+fn image_fixture() -> std::path::PathBuf {
+    let mut dir = std::env::current_dir().unwrap();
+    loop {
+        let candidate = dir.join("tests").join("images").join("mnist_7.png");
+        if candidate.exists() {
+            return candidate;
+        }
+        if !dir.pop() {
+            panic!("could not locate tests/images/mnist_7.png");
+        }
+    }
+}
+
+/// Predict recognizes the committed "7" fixture through the full decode ->
+/// preprocess -> MNIST model -> argmax pipeline.
+#[test]
+fn predict_from_image_recognizes_fixture_digit() {
+    let mut app = FujinApp::new();
+    assert!(
+        app.invert,
+        "invert defaults to on (dark ink on light paper)"
+    );
+    let fixture = mnist_fixture().expect("fixture");
+    app.load_onnx(&fixture.to_string_lossy()).expect("loads");
+    let result = app.predict_from_image(&image_fixture()).expect("predicts");
+    assert_eq!(result.digit, 7, "the committed fixture is a 7");
+    assert_eq!(result.preprocessed.len(), 28 * 28);
+    assert_eq!(result.top5[0].0, 7, "argmax is the top-1 score");
+    assert!(app.predict_result.is_some(), "result is recorded");
+    assert!(app.last_error.is_none());
+}
+
+/// A missing image file fails with a clear error and keeps the model loaded.
+#[test]
+fn predict_from_image_missing_file_sets_error() {
+    let mut app = FujinApp::new();
+    let fixture = mnist_fixture().expect("fixture");
+    app.load_onnx(&fixture.to_string_lossy()).expect("loads");
+    let result = app.predict_from_image(std::path::Path::new("definitely/missing.png"));
+    assert!(result.is_err());
+    assert!(app.last_error.is_some(), "error is recorded");
+    assert!(app.has_model(), "previous model stays loaded");
+}
+
 /// Numeric helpers behave like the CLI's (used for per-pass validation).
 #[test]
 fn topk_and_delta_helpers() {

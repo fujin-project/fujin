@@ -22,6 +22,7 @@ const BTN_FILL: Color32 = Color32::from_rgb(23, 74, 57);
 enum Tab {
     Inspect,
     Run,
+    Predict,
     Optimize,
     Bench,
 }
@@ -29,8 +30,11 @@ enum Tab {
 struct GuiApp {
     app: FujinApp,
     model_path: String,
+    predict_path: String,
     tab: Tab,
     selected_node: Option<usize>,
+    predict_preview: Option<egui::TextureHandle>,
+    predict_preview_key: Option<(String, bool)>,
 }
 
 impl GuiApp {
@@ -47,8 +51,11 @@ impl GuiApp {
         GuiApp {
             app,
             model_path: String::new(),
+            predict_path: String::new(),
             tab: Tab::Inspect,
             selected_node: None,
+            predict_preview: None,
+            predict_preview_key: None,
         }
     }
 
@@ -209,6 +216,7 @@ impl GuiApp {
                 for (tab, label) in [
                     (Tab::Inspect, t.fixed(FixedString::Inspect)),
                     (Tab::Run, t.fixed(FixedString::Run)),
+                    (Tab::Predict, t.fixed(FixedString::Predict)),
                     (Tab::Optimize, t.fixed(FixedString::Optimize)),
                     (Tab::Bench, t.fixed(FixedString::Benchmark)),
                 ] {
@@ -219,6 +227,7 @@ impl GuiApp {
             match self.tab {
                 Tab::Inspect => self.inspect_tab(ui),
                 Tab::Run => self.run_tab(ui),
+                Tab::Predict => self.predict_tab(ui),
                 Tab::Optimize => self.optimize_tab(ui),
                 Tab::Bench => self.bench_tab(ui),
             }
@@ -347,6 +356,97 @@ impl GuiApp {
                     }
                 });
         }
+    }
+
+    fn predict_tab(&mut self, ui: &mut egui::Ui) {
+        let t = UiStrings::new(self.app.lang);
+        let app = &mut self.app;
+        ui.heading(t.fixed(FixedString::Predict));
+        if !app.has_model() {
+            ui.weak(t.fixed(FixedString::LoadFirst));
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.label(t.fixed(FixedString::ImagePath));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.predict_path)
+                    .hint_text("path/to/digit.png")
+                    .desired_width(320.0),
+            );
+            if ui.button(t.fixed(FixedString::Browse)).clicked() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("images", &["png", "jpg", "jpeg"])
+                    .pick_file()
+                {
+                    self.predict_path = path.to_string_lossy().into_owned();
+                }
+            }
+            if primary_button(ui, t.fixed(FixedString::Predict)).clicked() {
+                let path = self.predict_path.trim().to_string();
+                if path.is_empty() {
+                    app.last_error = Some(t.no_path().to_string());
+                } else {
+                    let _ = app.predict_from_image(std::path::Path::new(&path));
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut app.invert, t.fixed(FixedString::Invert));
+            ui.weak(t.fixed(FixedString::InvertHint));
+        });
+        ui.separator();
+        let Some(result) = app.predict_result.clone() else {
+            return;
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(t.fixed(FixedString::PredictedDigit)).strong());
+            ui.label(
+                RichText::new(result.digit.to_string())
+                    .size(44.0)
+                    .strong()
+                    .color(ACCENT),
+            );
+        });
+        ui.monospace(t.fixed(FixedString::Top5));
+        for (idx, value) in &result.top5 {
+            ui.monospace(format!("  {idx}: {value:.4}"));
+        }
+        if let Some(tex) = self.predict_preview_texture(ui, &result) {
+            ui.add_space(8.0);
+            ui.image((tex.id(), egui::Vec2::splat(224.0)));
+        }
+    }
+
+    /// Cache and render the 28x28 preprocessed image (as seen by the model)
+    /// upscaled, rebuilding the texture only when the prediction changes.
+    fn predict_preview_texture(
+        &mut self,
+        ui: &mut egui::Ui,
+        result: &fujin_gui::PredictResult,
+    ) -> Option<egui::TextureHandle> {
+        let key = (
+            result.source_path.to_string_lossy().into_owned(),
+            result.invert,
+        );
+        if let Some(tex) = &self.predict_preview {
+            if self.predict_preview_key.as_ref() == Some(&key) {
+                return Some(tex.clone());
+            }
+        }
+        let gray = result
+            .preprocessed
+            .iter()
+            .map(|&v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+            .collect::<Vec<_>>();
+        let color_image = egui::ColorImage::from_gray([28, 28], &gray);
+        let tex = ui.ctx().load_texture(
+            "predict_preview",
+            color_image,
+            egui::TextureOptions::NEAREST,
+        );
+        self.predict_preview = Some(tex.clone());
+        self.predict_preview_key = Some(key);
+        Some(tex)
     }
 
     fn optimize_tab(&mut self, ui: &mut egui::Ui) {
